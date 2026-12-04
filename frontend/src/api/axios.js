@@ -1,7 +1,13 @@
 import axios from "axios";
+import { normalizeApiError } from "./errorMessage";
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8001";
 
 const axiosInstance = axios.create({
-  baseURL: import.meta.env.VITE_API_URL,
+  baseURL: API_BASE_URL,
+  headers: {
+    "Content-Type": "application/json",
+  },
 });
 
 axiosInstance.interceptors.request.use((config) => {
@@ -15,10 +21,7 @@ axiosInstance.interceptors.request.use((config) => {
 axiosInstance.interceptors.response.use(
   (response) => response,
   (error) => {
-    const detail = error?.response?.data?.detail;
-    error.userMessage = Array.isArray(detail)
-      ? detail.map((d) => d.msg).join(", ")
-      : detail || error.message;
+    error.userMessage = normalizeApiError(error);
     return Promise.reject(error);
   },
 );

@@ -16,7 +16,8 @@
 #   - Solo L1 a L4 pueden asignar o quitar funcionalidades.
 # ==============================================================================
 
-from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi import HTTPException, status, Depends
+from api.router import APIRouter
 from typing import Optional
 
 from api.dependencies import get_current_user

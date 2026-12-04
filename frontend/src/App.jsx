@@ -16,15 +16,23 @@ import MainLayout from "./components/layout/MainLayout";
 import LoadingSpinner from "./components/ui/LoadingSpinner";
 
 import LoginPage from "./pages/auth/LoginPage";
+import { ForgotPasswordPage, ResetPasswordPage } from "./pages/auth/RecoveryPages";
 const ClientsPage = lazy(() => import("./pages/clients/ClientsPage"));
 const ClientDetail = lazy(() => import("./pages/clients/ClientDetail"));
 const ClientForm = lazy(() => import("./pages/clients/ClientForm"));
 const UsersPage = lazy(() => import("./pages/users/UsersPage"));
+const CollaboratorPaymentsPage = lazy(() => import("./pages/users/CollaboratorPaymentsPage"));
 const CollaboratorDetail = lazy(() => import("./pages/users/CollaboratorDetail"));
 const UserForm = lazy(() => import("./pages/users/UserForm"));
 const RolesPage = lazy(() => import("./pages/roles/RolesPage"));
 const DashboardPage = lazy(() => import("./pages/dashboard/DashboardPage"));
 const CatalogPage = lazy(() => import("./pages/catalog/CatalogPage"));
+const ProjectsPage = lazy(() => import("./pages/projects/ProjectsPage"));
+const ProjectExceptionalWorklist = lazy(() => import("./pages/projects/ProjectExceptionalWorklist"));
+const IncidentTicketsPage = lazy(() => import("./pages/incidents/IncidentTicketsPage"));
+const TasksPage = lazy(() => import("./pages/tasks/TasksPage"));
+const TaskDeadlineSettingsPage = lazy(() => import("./pages/notifications/TaskDeadlineSettingsPage"));
+const CommercialNotificationsPage = lazy(() => import("./pages/notifications/CommercialNotificationsPage"));
 
 export default function App() {
   return (
@@ -34,6 +42,8 @@ export default function App() {
       <Suspense fallback={<LoadingSpinner />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
 
           <Route
             element={
@@ -44,10 +54,18 @@ export default function App() {
           >
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/clientes" element={<ClientsPage />} />
+            <Route path="/proyectos" element={<ProjectsPage />} />
+            <Route path="/proyectos/excepcionales" element={<ProjectExceptionalWorklist />} />
+            <Route path="/tareas" element={<TasksPage />} />
+            <Route path="/tareas/detalle/:taskId" element={<TasksPage />} />
+            <Route path="/incidentes" element={<IncidentTicketsPage />} />
+            <Route path="/notificaciones/configuracion" element={<TaskDeadlineSettingsPage />} />
+            <Route path="/notificaciones-alertas" element={<CommercialNotificationsPage />} />
             <Route path="/clientes/nuevo" element={<ClientForm />} />
             <Route path="/clientes/:id" element={<ClientDetail />} />
             <Route path="/clientes/:id/editar" element={<ClientForm />} />
             <Route path="/usuarios" element={<UsersPage />} />
+            <Route path="/colaboradores/pagos" element={<CollaboratorPaymentsPage />} />
             <Route path="/usuarios/nuevo" element={<UserForm />} />
             <Route path="/usuarios/:id" element={<CollaboratorDetail />} />
             <Route path="/usuarios/:id/editar" element={<UserForm />} />

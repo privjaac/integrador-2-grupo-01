@@ -32,10 +32,17 @@ import os
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'core.settings')
 django.setup()
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.security import HTTPBearer
 from django.conf import settings
+from api.safe_response import SafeJSONResponse
+from api.observability import install_observability
+from api.dependencies import require_route_permission
 
 # ------------------------------------------------------------------------------
 # IMPORTAR TODOS LOS ROUTERS
@@ -52,6 +59,14 @@ from api.routers import (
     web_features,
     client_features,
     cupe_log,
+    projects,
+    tasks,
+    dashboard,
+    collaborator_payments,
+    notifications,
+    commercial_notifications,
+    elomux_platforms,
+    incident_tickets,
 )
 
 
@@ -79,7 +94,25 @@ app = FastAPI(
     docs_url='/docs',
     redoc_url='/redoc',
     swagger_ui_parameters={"persistAuthorization": True},
+    default_response_class=SafeJSONResponse,
 )
+
+
+install_observability(app)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request, exc):
+    return SafeJSONResponse(
+        status_code=422,
+        content={'detail': jsonable_encoder(exc.errors())},
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error_handler(request, exc):
+    return SafeJSONResponse(status_code=exc.status_code,
+                            content={'detail': exc.detail}, headers=exc.headers)
 
 
 # ------------------------------------------------------------------------------
@@ -88,16 +121,22 @@ app = FastAPI(
 # Le dice a FastAPI qué orígenes (dominios) pueden hacer peticiones a la API.
 # Sin esto, React en localhost:5173 no podría hablar con el backend.
 #
-# allow_credentials=True  → permite enviar cookies y headers de autorización
-# allow_methods=['*']     → acepta GET, POST, PUT, DELETE, etc.
-# allow_headers=['*']     → acepta cualquier header HTTP
+# JWT viaja en Authorization; no usamos cookies de sesión entre orígenes.
+# Los orígenes, métodos y headers se enumeran explícitamente.
 # ------------------------------------------------------------------------------
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=['*'],
-    allow_headers=['*'],
+    allow_credentials=False,
+    allow_methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allow_headers=['Authorization', 'Content-Type', 'Accept'],
+)
+
+# Se agrega después de CORS para que TrustedHostMiddleware quede en la capa
+# exterior y rechace hosts ajenos antes de procesar cualquier ruta.
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=settings.ALLOWED_HOSTS,
 )
 
 
@@ -108,8 +147,8 @@ app.add_middleware(
 # prefix='/clients' → todos los endpoints empiezan con /clients
 # tags=['Clientes']  → agrupa los endpoints en /docs
 #
-# URL completa: http://localhost:8001/auth/login
-#               http://localhost:8001/clients/
+# URL completa: http://localhost:8001/api/auth/login
+#               http://localhost:8001/api/clients/
 # ------------------------------------------------------------------------------
 app.include_router(
     auth.router,
@@ -120,43 +159,106 @@ app.include_router(
 app.include_router(
     clients.router,
     prefix='/api/clients',
-    tags=['Clientes']
+    tags=['Clientes'],
+    dependencies=[Depends(require_route_permission)],
 )
 
 app.include_router(
     users.router,
     prefix='/api/users',
-    tags=['Colaboradores']
+    tags=['Colaboradores'],
+    dependencies=[Depends(require_route_permission)],
+)
+
+app.include_router(
+    collaborator_payments.router,
+    prefix='/api/collaborators/payments',
+    tags=['Pagos a colaboradores'],
+    dependencies=[Depends(require_route_permission)],
 )
 
 app.include_router(
     roles.router,
     prefix='/api/roles',
-    tags=['Roles']
+    tags=['Roles'],
+    dependencies=[Depends(require_route_permission)],
 )
 
 app.include_router(
     web_types.router,
     prefix='/api/web-types',
-    tags=['Tipos de Web']
+    tags=['Tipos de Web'],
+    dependencies=[Depends(require_route_permission)],
 )
 
 app.include_router(
     web_features.router,
     prefix='/api/web-features',
-    tags=['Funcionalidades']
+    tags=['Funcionalidades'],
+    dependencies=[Depends(require_route_permission)],
 )
 
 app.include_router(
     client_features.router,
     prefix='/api/client-features',
-    tags=['Funcionalidades de Clientes']
+    tags=['Funcionalidades de Clientes'],
+    dependencies=[Depends(require_route_permission)],
 )
 
 app.include_router(
     cupe_log.router,
     prefix='/api/cupe-log',
-    tags=['Historial CUPE']
+    tags=['Historial CUPE'],
+    dependencies=[Depends(require_route_permission)],
+)
+
+app.include_router(
+    projects.router,
+    prefix='/api/projects',
+    tags=['Proyectos'],
+    dependencies=[Depends(require_route_permission)],
+)
+
+app.include_router(
+    tasks.router,
+    prefix='/api/tasks',
+    tags=['Tareas'],
+    dependencies=[Depends(require_route_permission)],
+)
+
+app.include_router(
+    notifications.router,
+    prefix='/api/notifications/internal',
+    tags=['Notificaciones internas'],
+    dependencies=[Depends(require_route_permission)],
+)
+
+app.include_router(
+    commercial_notifications.router,
+    prefix='/api/notifications',
+    tags=['Avisos comerciales'],
+    dependencies=[Depends(require_route_permission)],
+)
+
+app.include_router(
+    incident_tickets.router,
+    prefix='/api/incidents/tickets',
+    tags=['Tickets de incidentes'],
+    dependencies=[Depends(require_route_permission)],
+)
+
+app.include_router(
+    dashboard.router,
+    prefix='/api/dashboard',
+    tags=['Dashboard'],
+    dependencies=[Depends(require_route_permission)],
+)
+
+app.include_router(
+    elomux_platforms.router,
+    prefix='/api/elomux-platforms',
+    tags=['Plataformas ELOMUX'],
+    dependencies=[Depends(require_route_permission)],
 )
 
 

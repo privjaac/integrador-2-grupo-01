@@ -1,0 +1,17 @@
+2026-12-04 UTC | Respaldo/restauración parcial con PostgreSQL 18.6 nativo
+Origen: elisa_continuity_lab (cluster de prueba loopback)
+Destino: elisa_continuity_restore (segundo cluster nuevo y aislado)
+Herramientas: clientes pg_dump y pg_restore 18.7; OpenSSL CMS AES-256-GCM.
+Operación: pg_dump de origen → cifrado autenticado → archivo local temporal →
+descifrado → pg_restore --exit-on-error --single-transaction --no-owner --no-privileges.
+No se conectó a Render, Docker, S3 o cron.
+
+Operación de descifrado + pg_restore: 279 ms (sin aprovisionamiento ni pruebas funcionales).
+Migraciones aplicadas: 56 registros en origen y 56 en sandbox restaurado.
+Marcadores de prueba: 2 en origen, 1 en sandbox; última fila restaurada ID 1.
+Marca UTC restaurada: 2026-12-04T21:40:16.004029Z
+Marca UTC posrespaldo ausente como se esperaba: 2026-12-04T21:40:18.200985Z
+Diferencia observada entre marcadores: 2.197 s y 1 fila sintética.
+Hash SHA-256 del ciphertext:
+a4a7c7c05fcde37fea9191261153926356040047662d9af929021f94e739f8af
+No es medición del RPO contractual, ni del RTO integral, ni un respaldo de producción.

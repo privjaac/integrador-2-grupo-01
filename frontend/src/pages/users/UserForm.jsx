@@ -5,12 +5,13 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
-import { can, getCreatableRoles } from "../../utils/permissions";
+import { can, canManageCollaborator, getCreatableRoles } from "../../utils/permissions";
 import {
   createCollaborator,
   updateCollaborator,
   getCollaboratorById,
 } from "../../api/users";
+import { getRoles } from "../../api/roles";
 import Button from "../../components/ui/Button";
 import Input from "../../components/ui/Input";
 import { useToast } from "../../components/ui/Toast";
@@ -98,11 +99,32 @@ export default function UserForm() {
   const { showToast } = useToast();
   const isEditMode = Boolean(id);
   const action = isEditMode ? "edit" : "create";
-  const creatableRoles = getCreatableRoles(user);
+  const [availableRoles, setAvailableRoles] = useState([]);
+  const creatableRoles = getCreatableRoles(user, availableRoles);
+  const [targetCollaborator, setTargetCollaborator] = useState(null);
 
   useEffect(() => {
-    if (!can(user, "users", action)) navigate("/usuarios", { replace: true });
-  }, [user, action, navigate]);
+    if (isEditMode) return;
+    getRoles().then(setAvailableRoles).catch((error) => showToast(
+      "error", "ERROR AL CARGAR ROLES", error.userMessage || "No se pudieron cargar los roles activos.",
+    ));
+  }, [isEditMode, showToast]);
+
+  useEffect(() => {
+    if (!can(user, "users", action)) {
+      navigate("/usuarios", { replace: true });
+      return;
+    }
+    if (!isEditMode) return;
+    getCollaboratorById(id)
+      .then((collaborator) => {
+        setTargetCollaborator(collaborator);
+        if (!canManageCollaborator(user, collaborator)) {
+          navigate("/usuarios", { replace: true });
+        }
+      })
+      .catch(() => navigate("/usuarios", { replace: true }));
+  }, [user, action, navigate, isEditMode, id]);
 
   const [formData, setFormData] = useState(INITIAL_FORM);
   const [errors, setErrors] = useState({});
@@ -113,6 +135,7 @@ export default function UserForm() {
     if (!isEditMode) return;
     getCollaboratorById(id)
       .then((collab) => {
+        if (!canManageCollaborator(user, collab)) return;
         setFormData({
           username: collab.username || "",
           password: "",
@@ -135,7 +158,7 @@ export default function UserForm() {
         ),
       )
       .finally(() => setIsLoadingData(false));
-  }, [isEditMode, id]);
+  }, [isEditMode, id, user]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -151,8 +174,8 @@ export default function UserForm() {
       newErrors.last_name = "El apellido es requerido.";
     if (!formData.username.trim() || formData.username.trim().length < 3)
       newErrors.username = "El usuario debe tener al menos 3 caracteres.";
-    if (!isEditMode && (!formData.password || formData.password.length < 6))
-      newErrors.password = "La contraseña debe tener al menos 6 caracteres.";
+    if ((!isEditMode && !formData.password) || (formData.password && formData.password.length < 8))
+      newErrors.password = "La contraseña debe tener al menos 8 caracteres.";
     if (!formData.email.trim()) newErrors.email = "El correo es requerido.";
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email))
       newErrors.email = "El formato del correo no es válido.";
@@ -170,7 +193,10 @@ export default function UserForm() {
     setIsLoading(true);
     try {
       const payload = { ...formData };
-      if (isEditMode && !payload.password) delete payload.password;
+      if (isEditMode) {
+        delete payload.role;
+        if (!payload.password) delete payload.password;
+      }
       if (isEditMode) {
         await updateCollaborator(id, payload);
         showToast(
@@ -406,11 +432,12 @@ export default function UserForm() {
             label="Rol en el sistema"
             name="role"
             value={formData.role}
-            onChange={handleChange}
+            onChange={isEditMode ? undefined : handleChange}
             error={errors.role}
             placeholder="Seleccioná el rol..."
-            options={creatableRoles}
-            hint={`Podés asignar roles de menor jerarquía que el tuyo (${user?.role_name})`}
+            options={isEditMode ? [{ value: formData.role, label: targetCollaborator?.role_name || formData.role }] : creatableRoles}
+            disabled={isEditMode}
+            hint={isEditMode ? "El cambio de nivel funcional o privilegios requiere una operación autorizada específica." : `Podés asignar roles permitidos para tu nivel (${user?.role_name})`}
             required
           />
         </section>

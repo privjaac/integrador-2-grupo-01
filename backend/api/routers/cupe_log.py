@@ -17,8 +17,11 @@
 #   - El old_cupe se obtiene automáticamente de la BD, no lo manda React.
 # ==============================================================================
 
-from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi import HTTPException, status, Depends
+from api.router import APIRouter
 from django.db import transaction
+import re
+import secrets
 
 from api.dependencies import get_current_user
 from api.schemas.cupe_log import CupeLogCreate, CupeLogResponse, CupeLogList
@@ -26,6 +29,20 @@ from clients.models import CupeLog, Client, Collaborator
 
 
 router = APIRouter()
+
+
+@router.get('/next-{entity_type}')
+def get_next_cupe(entity_type: str, user: dict = Depends(get_current_user)):
+    require_superadmin(user)
+    models = {'client': (Client, 'CLI'), 'collaborator': (Collaborator, 'ELO')}
+    if entity_type not in models:
+        raise HTTPException(status_code=400, detail='Tipo de entidad inválido')
+    model, prefix = models[entity_type]
+    for _ in range(20):
+        candidate = f'{prefix}-{secrets.randbelow(100_000_000):08d}'
+        if not model.objects.filter(cupe=candidate).exists():
+            return {'next_cupe': candidate}
+    raise HTTPException(status_code=503, detail='No se pudo generar un CUPE disponible')
 
 
 # ------------------------------------------------------------------------------
@@ -82,12 +99,15 @@ def log_to_response(log: CupeLog) -> dict:
 @router.get('/', response_model=list[CupeLogList])
 def get_cupe_logs(
     entity_type: str = None,  # Filtro opcional: 'client' o 'collaborator'
+    entity_id: int = None,
     user: dict = Depends(get_current_user)
 ):
     logs = CupeLog.objects.select_related('changed_by', 'authorized_by').all()
 
     if entity_type:
         logs = logs.filter(entity_type=entity_type)
+    if entity_id is not None:
+        logs = logs.filter(entity_id=entity_id)
 
     return [
         {
@@ -97,6 +117,7 @@ def get_cupe_logs(
             'old_cupe': log.old_cupe,
             'new_cupe': log.new_cupe,
             'reason': log.reason,
+            'observations': log.observations,
             'changed_by_name': (
                 f"{log.changed_by.first_name} {log.changed_by.last_name}"
                 if log.changed_by else None
@@ -163,6 +184,15 @@ def change_cupe(
 ):
     # Solo Superadmin puede autorizar cambios de CUPE
     require_superadmin(user)
+    prefix = {'client': 'CLI', 'collaborator': 'ELO'}.get(data.entity_type)
+    if not prefix:
+        raise HTTPException(status_code=400, detail='Tipo de entidad inválido')
+    if not re.fullmatch(rf'{prefix}-\d{{8}}', data.new_cupe):
+        raise HTTPException(status_code=400, detail='Formato de CUPE inválido')
+    if data.reason not in dict(CupeLog.REASON_CHOICES):
+        raise HTTPException(status_code=400, detail='Motivo de cambio inválido')
+    if data.reason == 'otro' and not (data.observations or '').strip():
+        raise HTTPException(status_code=400, detail='Las observaciones son obligatorias')
 
     # Obtener el Superadmin que está haciendo el cambio desde el token
     collaborator_id = user.get('collaborator_id')
@@ -180,7 +210,7 @@ def change_cupe(
         if data.entity_type == 'client':
             # Buscar el cliente
             try:
-                entity = Client.objects.get(id=data.entity_id)
+                entity = Client.objects.select_for_update().get(id=data.entity_id)
             except Client.DoesNotExist:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
@@ -202,7 +232,7 @@ def change_cupe(
         elif data.entity_type == 'collaborator':
             # Buscar el colaborador
             try:
-                entity = Collaborator.objects.get(id=data.entity_id)
+                entity = Collaborator.objects.select_for_update().get(id=data.entity_id)
             except Collaborator.DoesNotExist:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
@@ -226,6 +256,9 @@ def change_cupe(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail='entity_type debe ser "client" o "collaborator"'
             )
+
+        if old_cupe == data.new_cupe:
+            raise HTTPException(status_code=400, detail='El nuevo CUPE debe ser diferente')
 
         # Registrar el cambio en cupe_logs
         log = CupeLog.objects.create(

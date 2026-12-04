@@ -13,8 +13,10 @@ fastapi==0.133.1
 h11==0.16.0
 idna==3.11
 passlib==1.7.4
-psycopg2-binary==2.9.11
+# Django 6 usa este driver para el pool nativo de conexiones por alias.
+psycopg[binary,pool]>=3.1.12,<4
 pyasn1==0.6.2
+prometheus-client==0.25.0
 pydantic==2.12.5
 pydantic-settings==2.13.1
 pydantic_core==2.41.5

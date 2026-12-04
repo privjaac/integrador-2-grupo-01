@@ -1,0 +1,89 @@
+name: elisa-apf4-continuity
+
+x-api: &api
+  image: elisa-apf4-continuity-api:local
+  build:
+    context: ../backend
+  environment:
+    SECRET_KEY: ${ELISA_LAB_SECRET:?Define ELISA_LAB_SECRET solo para el laboratorio}
+    DB_MASTER_HOST: lab-db
+    DB_MASTER_PORT: "5432"
+    DB_NAME: elisa_continuity_lab
+    DB_USER: elisa_lab
+    DB_PASSWORD: ${ELISA_LAB_DB_PASSWORD:?Define ELISA_LAB_DB_PASSWORD solo para el laboratorio}
+    DB_REPLICA_ENABLED: "False"
+    DEBUG: "False"
+    DB_POOL_TIMEOUT: "2"
+  command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+  labels:
+    elisa.continuity.scope: synthetic-lab
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  networks: [lab]
+
+services:
+  lab-db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: elisa_continuity_lab
+      POSTGRES_USER: elisa_lab
+      POSTGRES_PASSWORD: ${ELISA_LAB_DB_PASSWORD:?Define ELISA_LAB_DB_PASSWORD solo para el laboratorio}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "elisa_lab", "-d", "elisa_continuity_lab"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    volumes:
+      - lab-db-data:/var/lib/postgresql
+    labels:
+      elisa.continuity.scope: synthetic-lab
+    networks: [lab]
+
+  migrate:
+    <<: *api
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    depends_on:
+      lab-db:
+        condition: service_healthy
+
+  api-1:
+    <<: *api
+  api-2:
+    <<: *api
+
+  proxy:
+    image: haproxy:3.0-alpine
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "127.0.0.1:18080:8080"
+    depends_on: [api-1, api-2]
+    networks: [lab, ingress]
+
+  restore-db:
+    profiles: [restore]
+    image: postgres:18
+    environment:
+      POSTGRES_DB: elisa_continuity_restore
+      POSTGRES_USER: elisa_restore
+      POSTGRES_PASSWORD: ${ELISA_LAB_DB_PASSWORD:?Define ELISA_LAB_DB_PASSWORD solo para el laboratorio}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "elisa_restore", "-d", "elisa_continuity_restore"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    tmpfs: ["/var/lib/postgresql"]
+    labels:
+      elisa.continuity.scope: synthetic-restore
+    networks: [restore]
+
+networks:
+  ingress:
+  lab:
+    internal: true
+  restore:
+    internal: true
+
+volumes:
+  lab-db-data:
