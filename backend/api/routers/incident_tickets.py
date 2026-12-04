@@ -2,9 +2,10 @@ from uuid import uuid4
 
 from django.db import transaction
 from django.db.models import Q
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query
 
 from api.dependencies import get_current_user
+from api.router import APIRouter
 from api.role_permissions import effective_permissions
 from api.schemas.incident_tickets import (
     IncidentTicketAssignment,

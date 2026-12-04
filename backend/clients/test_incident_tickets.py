@@ -3,12 +3,24 @@ from types import SimpleNamespace
 
 from django.apps import apps
 from django.db import connection
-from django.test import TransactionTestCase
+from django.test import SimpleTestCase, TransactionTestCase
 from fastapi.testclient import TestClient
 
 from api.main import app
+from api.router import DatabaseCleanupRoute
 from api.routers.auth import hash_password
 from clients.models import Collaborator, IncidentTicket, IncidentTicketEvent, Role
+
+
+class IncidentDatabaseLifecycleTests(SimpleTestCase):
+    def test_incident_routes_return_connections_to_the_pool(self):
+        routes = [route for route in app.routes
+                  if getattr(route, 'path', '').startswith('/api/incidents/tickets/')]
+        self.assertTrue(routes)
+        for route in routes:
+            with self.subTest(path=route.path, methods=route.methods):
+                self.assertIsInstance(route, DatabaseCleanupRoute)
+
 
 
 class IncidentTicketTests(TransactionTestCase):
