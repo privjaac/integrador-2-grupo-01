@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - release/apf2
+      - candidate/elisa-apf4-v2-qa
   pull_request:
     branches:
       - main
@@ -52,7 +53,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install locked dependencies
         run: npm ci
-      - name: Run existing frontend tests
-        run: npm run test:error-message
+      - name: Run all frontend unit tests
+        run: node --test
       - name: Build frontend
         run: npm run build
