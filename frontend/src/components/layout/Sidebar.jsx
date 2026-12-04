@@ -7,6 +7,7 @@
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import { can } from "../../utils/permissions";
+import { useToast } from "../ui/Toast";
 
 const NAV_ITEMS = [
   {
@@ -15,7 +16,7 @@ const NAV_ITEMS = [
       {
         path: "/dashboard",
         label: "Dashboard",
-        module: null, // visible para todos
+        module: "dashboard",
         icon: (
           <svg
             width="18"
@@ -56,6 +57,31 @@ const NAV_ITEMS = [
           </svg>
         ),
       },
+      {
+        path: "/proyectos",
+        label: "Proyectos",
+        module: "projects",
+        icon: <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M8 2v4m8-4v4M3 10h18" /></svg>,
+      },
+      {
+        path: "/proyectos/excepcionales",
+        label: "Actuaciones excepcionales",
+        module: "projects",
+        action: "resolveExceptionalCancellation",
+        icon: <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path d="M12 3v18M3 12h18" /><circle cx="12" cy="12" r="9" /></svg>,
+      },
+      {
+        path: "/incidentes",
+        label: "Tickets de incidentes",
+        module: "incidents",
+        icon: <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} aria-hidden="true"><path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zM13 7v2m0 2v2m0 2v2" /></svg>,
+      },
+      {
+        path: "/tareas",
+        label: "Tareas",
+        module: "tasks",
+        icon: <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" /></svg>,
+      },
     ],
   },
   {
@@ -80,6 +106,26 @@ const NAV_ITEMS = [
             <circle cx="12" cy="7" r="4" />
           </svg>
         ),
+      },
+      {
+        path: "/colaboradores/pagos",
+        label: "Pagos a colaboradores",
+        module: "collaboratorPayments",
+        icon: <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20M7 15h3" /></svg>,
+      },
+      {
+        path: "/notificaciones-alertas",
+        label: "Alertas comerciales",
+        module: "notifications",
+        action: "view",
+        icon: <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>,
+      },
+      {
+        path: "/notificaciones/configuracion",
+        label: "Avisos de tareas",
+        module: "notifications",
+        action: "configure",
+        icon: <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>,
       },
       {
         path: "/roles",
@@ -127,12 +173,14 @@ const NAV_ITEMS = [
 
 export default function Sidebar() {
   const { user, logout } = useAuth();
+  const { showToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const handleLogout = () => {
-    logout();
-    navigate("/login", { replace: true });
+  const handleLogout = async () => {
+    const closed = await logout();
+    if (closed) navigate("/login", { replace: true });
+    else showToast("error", "NO SE CERRÓ LA SESIÓN", "No se pudo confirmar la revocación. Reintenta cuando haya conexión.");
   };
 
   const initials = user
@@ -231,8 +279,10 @@ export default function Sidebar() {
         {NAV_ITEMS.map((section) => {
           // Filtra los items según permisos del usuario
           const visibleItems = section.items.filter((item) => {
-            if (!item.module) return true; // Dashboard visible para todos
-            return can(user, item.module, "view");
+            if (!item.module) return true;
+            if (item.action) return can(user, item.module, item.action);
+            return can(user, item.module, "view") ||
+              (item.path === "/tareas" && can(user, "tasks", "designate"));
           });
           if (visibleItems.length === 0) return null;
 

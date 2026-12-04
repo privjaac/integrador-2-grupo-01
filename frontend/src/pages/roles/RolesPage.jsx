@@ -1,737 +1,316 @@
-// ==============================================================================
-// ROLESPAGE.JSX v6 — Hexágonos por nivel como en el mockup HTML
-//
-// Colores por nivel (según mockup):
-//   L1 → rojo/danger   (el más alto, más visible)
-//   L2 → púrpura
-//   L3 → azul
-//   L4 → cyan
-//   L5 → gris
-//   L6+ → gris oscuro
-// ==============================================================================
-
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../hooks/useAuth";
 import { can } from "../../utils/permissions";
-import { getRoles, createRole, updateRole } from "../../api/roles";
-import Table from "../../components/ui/Table";
+import { createRole, deleteRole, getPermissionCatalog, getRoles, updateRole } from "../../api/roles";
 import Badge from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
-import Input from "../../components/ui/Input";
-import Modal from "../../components/ui/Modal";
-import LoadingSpinner from "../../components/ui/LoadingSpinner";
+import Table from "../../components/ui/Table";
+import { groupPermissionsByModule, permissionActionLabel } from "../../utils/rolePermissionLabels";
 
-const INITIAL_ROLE_FORM = {
-  name: "",
-  can_create_users: false,
-  min_role_create: "",
-  description: "",
+const PANEL_STYLE = {
+  padding: 20,
+  borderRadius: 12,
+  color: "#e8edf5",
+  background: "#111427",
+  border: "1px solid rgba(63,229,229,.14)",
 };
-
-// Colores de hexágono según nivel — igual que el mockup
-const HEX_COLORS = {
-  1: {
-    background: "linear-gradient(135deg, #ff3366, #ff6688)",
-    color: "#05060f",
-  },
-  2: {
-    background: "linear-gradient(135deg, #8235f2, #a066ff)",
-    color: "white",
-  },
-  3: {
-    background: "linear-gradient(135deg, #4540d9, #6b6fff)",
-    color: "white",
-  },
-  4: {
-    background: "linear-gradient(135deg, #3fe5e5, #44ddff)",
-    color: "#05060f",
-  },
-  5: {
-    background: "linear-gradient(135deg, #8892a4, #aabbcc)",
-    color: "#05060f",
-  },
+const FIELD_STYLE = {
+  boxSizing: "border-box",
+  width: "100%",
+  padding: "10px 12px",
+  color: "white",
+  background: "#0b0d1a",
+  border: "1px solid rgba(63,229,229,.22)",
+  borderRadius: 6,
+  font: "inherit",
 };
+const LEVEL_COLORS = {
+  L1: ["#ff3366", "#ff6688", "#05060f"],
+  L2: ["#8235f2", "#a066ff", "white"],
+  L3: ["#4540d9", "#6b6fff", "white"],
+  L4: ["#3fe5e5", "#44ddff", "#05060f"],
+  L5: ["#8892a4", "#aabbcc", "#05060f"],
+};
+const EMPTY_FORM = { name: "", level: "L5", description: "", permissions: [], is_active: true };
 
-// Componente hexágono reutilizable
-function RoleHex({ hierarchy, size = 48 }) {
-  const colors = HEX_COLORS[hierarchy] || {
-    background: "linear-gradient(135deg, #374151, #4b5563)",
-    color: "#c5cdd8",
-  };
+function LevelMark({ level, size = 40 }) {
+  const [start, end, color] = LEVEL_COLORS[level] || LEVEL_COLORS.L5;
   return (
-    <div
+    <span
+      aria-label={`Nivel ${level}`}
       style={{
-        width: `${size}px`,
-        height: `${size}px`,
-        background: colors.background,
-        clipPath:
-          "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
+        width: size,
+        height: size,
+        flex: `0 0 ${size}px`,
+        display: "inline-grid",
+        placeItems: "center",
+        clipPath: "polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%)",
+        background: `linear-gradient(135deg, ${start}, ${end})`,
+        color,
         fontFamily: "'Orbitron', monospace",
-        fontSize: size > 40 ? "12px" : "10px",
+        fontSize: 12,
         fontWeight: 700,
-        color: colors.color,
-        flexShrink: 0,
       }}
     >
-      L{hierarchy}
-    </div>
+      {level}
+    </span>
   );
 }
 
 export default function RolesPage() {
   const { user } = useAuth();
-
   const [roles, setRoles] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
-  const [editingRole, setEditingRole] = useState(null);
-  const [formData, setFormData] = useState(INITIAL_ROLE_FORM);
-  const [errors, setErrors] = useState({});
-  const [isSaving, setIsSaving] = useState(false);
-  const [errorModal, setErrorModal] = useState({ isOpen: false, message: "" });
-  const [successModal, setSuccessModal] = useState({
-    isOpen: false,
-    message: "",
-  });
+  const [catalog, setCatalog] = useState([]);
+  const [editing, setEditing] = useState(null);
+  const [showEditor, setShowEditor] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const editorHeadingRef = useRef(null);
 
-  const loadRoles = async () => {
-    setIsLoading(true);
+  const mayCreate = can(user, "roles", "create");
+  const mayEdit = can(user, "roles", "edit");
+  const mayDelete = can(user, "roles", "delete");
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
     try {
-      setRoles(await getRoles());
-    } catch (err) {
-      setErrorModal({
-        isOpen: true,
-        message: err.userMessage || "Error al cargar roles.",
-      });
+      const [roleRows, permissionRows] = await Promise.all([getRoles(), getPermissionCatalog()]);
+      setRoles(roleRows);
+      setCatalog(permissionRows);
+      setError("");
+    } catch (requestError) {
+      setError(requestError.userMessage || requestError.response?.data?.detail || "No se pudieron cargar los roles.");
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    loadRoles();
   }, []);
 
-  const nextHierarchy =
-    roles.length > 0 ? Math.max(...roles.map((r) => r.hierarchy)) + 1 : 1;
+  useEffect(() => { refresh(); }, [refresh]);
 
-  const roleOptions = roles
-    .filter((r) => r.hierarchy > 1)
-    .map((r) => ({
-      value: String(r.hierarchy),
-      label: `L${r.hierarchy} — ${r.name}`,
-    }));
+  useEffect(() => {
+    if (!showEditor) return;
+    editorHeadingRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    editorHeadingRef.current?.focus({ preventScroll: true });
+  }, [showEditor, editing]);
 
-  const handleNewRole = () => {
-    setEditingRole(null);
-    setFormData(INITIAL_ROLE_FORM);
-    setErrors({});
-    setShowForm(true);
-  };
-  const handleEditRole = (role) => {
-    setEditingRole(role);
-    setFormData({
+  const levelPermissions = useMemo(
+    () => catalog.filter((item) => item.levels.includes(form.level)),
+    [catalog, form.level],
+  );
+
+  function startCreate() {
+    setShowEditor(true);
+    setEditing(null);
+    setForm({ ...EMPTY_FORM, level: user?.role || "L5" });
+    setNotice("");
+    setError("");
+  }
+
+  function startEdit(role) {
+    setShowEditor(true);
+    setEditing(role);
+    setForm({
       name: role.name,
-      can_create_users: role.can_create_users,
-      min_role_create: role.min_role_create ? String(role.min_role_create) : "",
+      level: role.level,
       description: role.description || "",
+      permissions: [...(role.permissions || [])],
+      is_active: role.is_active,
     });
-    setErrors({});
-    setShowForm(true);
-  };
-  const handleCloseForm = () => {
-    setShowForm(false);
-    setEditingRole(null);
-    setFormData(INITIAL_ROLE_FORM);
-    setErrors({});
-  };
+    setNotice("");
+    setError("");
+  }
 
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: type === "checkbox" ? checked : value,
+  function togglePermission(key) {
+    setForm((current) => ({
+      ...current,
+      permissions: current.permissions.includes(key)
+        ? current.permissions.filter((item) => item !== key)
+        : [...current.permissions, key],
     }));
-    if (errors[name]) setErrors((prev) => ({ ...prev, [name]: "" }));
-  };
+  }
 
-  const validateForm = () => {
-    const newErrors = {};
-    if (!formData.name.trim() || formData.name.trim().length < 2)
-      newErrors.name = "El nombre debe tener al menos 2 caracteres.";
-    if (formData.can_create_users && !formData.min_role_create)
-      newErrors.min_role_create = "Seleccioná desde qué nivel puede crear.";
-    if (!formData.description.trim())
-      newErrors.description = "La descripción es requerida.";
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!validateForm()) return;
-    setIsSaving(true);
+  async function saveRole(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    setNotice("");
     try {
       const payload = {
-        name: formData.name,
-        hierarchy: editingRole ? editingRole.hierarchy : nextHierarchy,
-        can_create_users: formData.can_create_users,
-        min_role_create:
-          formData.can_create_users && formData.min_role_create
-            ? Number(formData.min_role_create)
-            : null,
-        description: formData.description,
+        name: form.name.trim(),
+        description: form.description.trim(),
+        permissions: form.permissions,
+        is_active: form.is_active,
       };
-      if (editingRole) {
-        await updateRole(editingRole.id, payload);
-        setSuccessModal({
-          isOpen: true,
-          message: `Rol "${payload.name}" actualizado.`,
-        });
-      } else {
-        await createRole(payload);
-        setSuccessModal({
-          isOpen: true,
-          message: `Rol "${payload.name}" creado con nivel L${nextHierarchy}.`,
-        });
-      }
-      handleCloseForm();
-      loadRoles();
-    } catch (err) {
-      setErrorModal({
-        isOpen: true,
-        message:
-          err.userMessage || err.response?.data?.detail || "Error al guardar.",
-      });
+      if (editing) await updateRole(editing.id, payload);
+      else await createRole({ ...payload, level: form.level });
+      setEditing(null);
+      setShowEditor(false);
+      setForm(EMPTY_FORM);
+      setNotice("Rol guardado correctamente.");
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.userMessage || requestError.response?.data?.detail || "No se pudo guardar el rol.");
     } finally {
-      setIsSaving(false);
+      setSaving(false);
     }
-  };
+  }
+
+  async function removeRole(role) {
+    if (!window.confirm(`¿Eliminar el rol “${role.name}”? Se conservará su registro de auditoría.`)) return;
+    setError("");
+    try {
+      await deleteRole(role.id);
+      setNotice("Rol eliminado; su historial se conserva.");
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.userMessage || requestError.response?.data?.detail || "No se pudo eliminar el rol.");
+    }
+  }
+
+  async function toggleActive(role) {
+    const next = !role.is_active;
+    if (role.level === "L1" && !next) return;
+    setError("");
+    try {
+      await updateRole(role.id, { is_active: next });
+      setNotice(next ? "Rol activado." : "Rol desactivado.");
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.userMessage || requestError.response?.data?.detail || "No se pudo cambiar el estado del rol.");
+    }
+  }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-      {/* Header */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          gap: "1rem",
-          flexWrap: "wrap",
-        }}
-      >
+    <main style={{ display: "grid", gap: 20, maxWidth: 1200, margin: "0 auto", color: "white" }}>
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
         <div>
-          <h2
-            style={{
-              fontFamily: "'Rajdhani', sans-serif",
-              fontSize: "1.25rem",
-              fontWeight: 700,
-              color: "white",
-              letterSpacing: "0.05em",
-              margin: 0,
-            }}
-          >
-            Roles y jerarquías
-          </h2>
-          <p
-            style={{
-              color: "#8892a4",
-              fontSize: "14px",
-              margin: "0.25rem 0 0 0",
-            }}
-          >
-            Define los niveles de acceso del equipo ELOMUX
-          </p>
+          <h1 style={{ color: "white", margin: 0, fontFamily: "'Rajdhani', sans-serif", fontSize: 28, letterSpacing: ".04em" }}>Roles y permisos</h1>
+          <p style={{ color: "#9aa5bb", margin: "6px 0 0" }}>Roles organizacionales asociados a los niveles funcionales fijos L1–L5.</p>
         </div>
-        {can(user, "roles", "create") && (
-          <Button variant="primary" size="lg" onClick={handleNewRole}>
-            <svg
-              width="16"
-              height="16"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 4v16m8-8H4"
-              />
-            </svg>
-            Nuevo rol
-          </Button>
-        )}
-      </div>
+        {mayCreate && <Button type="button" onClick={startCreate}>Nuevo rol</Button>}
+      </header>
 
-      {/* Tabla + Panel */}
-      <div style={{ display: "flex", gap: "1.5rem", alignItems: "flex-start" }}>
-        {/* Tabla */}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          {isLoading ? (
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "center",
-                padding: "4rem 0",
-              }}
-            >
-              <LoadingSpinner size="md" />
-            </div>
-          ) : (
-            <Table aria-label="Roles">
-              <Table.Head>
-                <Table.Row>
-                  <Table.HeadCell>Nivel</Table.HeadCell>
-                  <Table.HeadCell>Rol</Table.HeadCell>
-                  <Table.HeadCell>Puede crear desde</Table.HeadCell>
-                  <Table.HeadCell>Descripción</Table.HeadCell>
-                  {can(user, "roles", "edit") && (
-                    <Table.HeadCell>Acciones</Table.HeadCell>
-                  )}
-                </Table.Row>
-              </Table.Head>
-              <Table.Body>
-                {roles.length === 0 ? (
-                  <Table.Empty colSpan={5} message="No hay roles registrados" />
-                ) : (
-                  roles.map((role, idx) => (
-                    <Table.Row key={role.id} index={idx}>
-                      {/* Hexágono del nivel */}
-                      <Table.Cell>
-                        <RoleHex hierarchy={role.hierarchy} size={48} />
-                      </Table.Cell>
+      {error && <div role="alert" style={{ ...PANEL_STYLE, borderColor: "rgba(255,51,102,.4)", color: "#ff8ba5" }}>{error}</div>}
+      {notice && <div role="status" style={{ ...PANEL_STYLE, borderColor: "rgba(63,229,229,.28)", color: "#3fe5e5" }}>{notice}</div>}
 
-                      {/* Nombre */}
-                      <Table.Cell>
-                        <p
-                          style={{ fontWeight: 600, color: "white", margin: 0 }}
-                        >
-                          {role.name}
-                        </p>
-                      </Table.Cell>
-
-                      {/* Puede crear desde */}
-                      <Table.Cell>
-                        {role.can_create_users && role.min_role_create ? (
-                          <div>
-                            <Badge status="activo" dot={false}>
-                              Sí
-                            </Badge>
-                            <p
-                              style={{
-                                color: "#8892a4",
-                                fontSize: "11px",
-                                fontFamily: "'Share Tech Mono', monospace",
-                                margin: "0.3rem 0 0 0",
-                              }}
-                            >
-                              Desde L{role.min_role_create} en adelante
-                            </p>
-                          </div>
-                        ) : (
-                          <Badge status="inactivo" dot={false}>
-                            No
-                          </Badge>
-                        )}
-                      </Table.Cell>
-
-                      {/* Descripción */}
-                      <Table.Cell>
-                        <p
-                          style={{
-                            color: "#8892a4",
-                            fontSize: "13px",
-                            maxWidth: "280px",
-                            margin: 0,
-                            whiteSpace: "nowrap",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                          }}
-                          title={role.description}
-                        >
-                          {role.description}
-                        </p>
-                      </Table.Cell>
-
-                      {/* Acciones — L1 Superadmin no se puede editar */}
-                      {can(user, "roles", "edit") && (
-                        <Table.Cell>
-                          {role.hierarchy !== 1 ? (
-                            <button
-                              onClick={() => handleEditRole(role)}
-                              title="Editar rol"
-                              style={{
-                                padding: "0.375rem",
-                                borderRadius: "0.375rem",
-                                background: "transparent",
-                                border: "none",
-                                color: "#8892a4",
-                                cursor: "pointer",
-                              }}
-                              onMouseEnter={(e) =>
-                                (e.currentTarget.style.backgroundColor =
-                                  "rgba(63,229,229,0.1)")
-                              }
-                              onMouseLeave={(e) =>
-                                (e.currentTarget.style.backgroundColor =
-                                  "transparent")
-                              }
-                            >
-                              <svg
-                                width="16"
-                                height="16"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth={1.5}
-                                  d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                                />
-                              </svg>
-                            </button>
-                          ) : (
-                            <span
-                              style={{
-                                fontFamily: "'Share Tech Mono', monospace",
-                                fontSize: "10px",
-                                color: "#374151",
-                                letterSpacing: "0.05em",
-                              }}
-                            >
-                              protegido
-                            </span>
-                          )}
-                        </Table.Cell>
-                      )}
-                    </Table.Row>
-                  ))
-                )}
-              </Table.Body>
-            </Table>
-          )}
-        </div>
-
-        {/* Panel lateral */}
-        {showForm && can(user, "roles", "create") && (
-          <div
-            style={{
-              width: "340px",
-              flexShrink: 0,
-              borderRadius: "0.5rem",
-              backgroundColor: "#111427",
-              border: "1px solid rgba(63,229,229,0.2)",
-              overflow: "hidden",
-            }}
-          >
-            {/* Header del panel */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "1.25rem 1.5rem",
-                borderBottom: "1px solid rgba(63,229,229,0.1)",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "0.875rem",
-                }}
-              >
-                {/* Hexágono preview del nuevo nivel */}
-                <RoleHex
-                  hierarchy={
-                    editingRole ? editingRole.hierarchy : nextHierarchy
-                  }
-                  size={36}
-                />
-                <h3
-                  style={{
-                    fontFamily: "'Rajdhani', sans-serif",
-                    color: "#3fe5e5",
-                    fontSize: "16px",
-                    fontWeight: 600,
-                    margin: 0,
-                  }}
-                >
-                  {editingRole ? `Editar: ${editingRole.name}` : "Nuevo rol"}
-                </h3>
+      <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }} aria-label="Niveles organizacionales">
+        {["L1", "L2", "L3", "L4", "L5"].map((level) => {
+          const role = roles.find((item) => item.level === level);
+          return (
+            <article key={level} style={{ ...PANEL_STYLE, padding: 14, display: "flex", alignItems: "center", gap: 12 }}>
+              <LevelMark level={level} size={34} />
+              <div style={{ minWidth: 0 }}>
+                <strong style={{ display: "block", color: "white", fontFamily: "'Rajdhani', sans-serif", fontSize: 16 }}>{role?.name || `Nivel ${level}`}</strong>
+                <span style={{ color: "#9aa5bb", fontSize: 12 }}>{role ? `${role.collaborators_count} colaboradores` : "Sin rol asignado"}</span>
               </div>
-              <button
-                onClick={handleCloseForm}
-                style={{
-                  padding: "0.375rem",
-                  borderRadius: "0.375rem",
-                  background: "transparent",
-                  border: "none",
-                  color: "#8892a4",
-                  cursor: "pointer",
-                }}
-                onMouseEnter={(e) =>
-                  (e.currentTarget.style.backgroundColor =
-                    "rgba(255,255,255,0.05)")
-                }
-                onMouseLeave={(e) =>
-                  (e.currentTarget.style.backgroundColor = "transparent")
-                }
-              >
-                <svg
-                  width="16"
-                  height="16"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M6 18L18 6M6 6l12 12"
-                  />
-                </svg>
-              </button>
-            </div>
+            </article>
+          );
+        })}
+      </section>
 
-            {/* Formulario */}
-            <form
-              onSubmit={handleSubmit}
-              noValidate
-              style={{
-                padding: "1.5rem",
-                display: "flex",
-                flexDirection: "column",
-                gap: "1.25rem",
-              }}
-            >
-              <Input
-                label="Nombre del rol"
-                name="name"
-                value={formData.name}
-                onChange={handleChange}
-                error={errors.name}
-                placeholder="Ej: Tech Lead"
-                required
-              />
-
-              {/* Nivel — solo lectura con hexágono */}
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.5rem",
-                }}
-              >
-                <label
-                  style={{
-                    fontFamily: "'Rajdhani', sans-serif",
-                    fontSize: "14px",
-                    fontWeight: 500,
-                    color: "#c5cdd8",
-                  }}
-                >
-                  Nivel jerárquico
-                </label>
-                <div
-                  style={{
-                    padding: "0.875rem 1rem",
-                    borderRadius: "0.375rem",
-                    backgroundColor: "rgba(63,229,229,0.05)",
-                    border: "1px solid rgba(63,229,229,0.2)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <RoleHex
-                    hierarchy={
-                      editingRole ? editingRole.hierarchy : nextHierarchy
-                    }
-                    size={52}
-                  />
-                </div>
-                <p
-                  style={{
-                    fontFamily: "'Rajdhani', sans-serif",
-                    fontSize: "12px",
-                    color: "#8892a4",
-                    margin: 0,
-                  }}
-                >
-                  {editingRole
-                    ? "El nivel jerárquico no puede modificarse una vez creado."
-                    : `Se asigna automáticamente — el nivel máximo actual es L${nextHierarchy - 1}.`}
-                </p>
-              </div>
-
-              {/* Puede crear usuarios */}
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.5rem",
-                }}
-              >
-                <label
-                  style={{
-                    fontFamily: "'Rajdhani', sans-serif",
-                    fontSize: "14px",
-                    fontWeight: 500,
-                    color: "#c5cdd8",
-                  }}
-                >
-                  Permisos de creación
-                </label>
-                <label
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.875rem",
-                    padding: "0.875rem 1rem",
-                    borderRadius: "0.375rem",
-                    cursor: "pointer",
-                    backgroundColor: formData.can_create_users
-                      ? "rgba(63,229,229,0.08)"
-                      : "#1a1d30",
-                    border: `1px solid ${formData.can_create_users ? "rgba(63,229,229,0.3)" : "rgba(63,229,229,0.1)"}`,
-                    transition: "all 0.2s",
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    name="can_create_users"
-                    checked={formData.can_create_users}
-                    onChange={handleChange}
-                    style={{
-                      accentColor: "#3fe5e5",
-                      width: "16px",
-                      height: "16px",
-                      flexShrink: 0,
-                    }}
-                  />
-                  <span
-                    style={{
-                      fontSize: "14px",
-                      color: "white",
-                      fontFamily: "'Rajdhani', sans-serif",
-                      fontWeight: 500,
-                    }}
-                  >
-                    Puede crear usuarios
-                  </span>
-                </label>
-              </div>
-
-              {formData.can_create_users && (
-                <Input
-                  type="select"
-                  label="Puede crear usuarios desde el nivel"
-                  name="min_role_create"
-                  value={formData.min_role_create}
-                  onChange={handleChange}
-                  error={errors.min_role_create}
-                  placeholder="Seleccioná el nivel inicial..."
-                  options={roleOptions}
-                  hint="Podrá crear usuarios de ese nivel y los inferiores. L1 solo puede ser creado por otro Superadmin."
-                  required
-                />
-              )}
-
-              <Input
-                type="textarea"
-                label="Descripción del rol"
-                name="description"
-                value={formData.description}
-                onChange={handleChange}
-                error={errors.description}
-                placeholder="Qué responsabilidades tiene este rol..."
-                rows={3}
-                required
-              />
-
-              <div
-                style={{
-                  display: "flex",
-                  gap: "0.75rem",
-                  paddingTop: "0.25rem",
-                }}
-              >
-                <Button
-                  variant="secondary"
-                  onClick={handleCloseForm}
-                  disabled={isSaving}
-                  style={{ flex: 1 }}
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  isLoading={isSaving}
-                  style={{ flex: 1 }}
-                >
-                  {editingRole ? "Guardar cambios" : `Crear L${nextHierarchy}`}
-                </Button>
-              </div>
-            </form>
+      <section style={PANEL_STYLE} aria-label="Roles existentes">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
+          <div>
+            <h2 style={{ margin: 0, color: "white", fontFamily: "'Rajdhani', sans-serif", fontSize: 20 }}>Roles registrados</h2>
+            <p style={{ margin: "4px 0 0", color: "#9aa5bb", fontSize: 13 }}>Los permisos configurables solo reducen las capacidades permitidas para cada nivel.</p>
           </div>
-        )}
-      </div>
+          <Badge variant="cyan" dot={false}>{loading ? "Cargando" : `${roles.length} roles`}</Badge>
+        </div>
+        <Table isLoading={loading} aria-label="Tabla de roles y permisos">
+          <Table.Head>
+            <Table.Row>
+              <Table.HeadCell>Nivel</Table.HeadCell>
+              <Table.HeadCell>Rol</Table.HeadCell>
+              <Table.HeadCell>Estado</Table.HeadCell>
+              <Table.HeadCell>Permisos habilitados</Table.HeadCell>
+              <Table.HeadCell>Colaboradores</Table.HeadCell>
+              {(mayEdit || mayDelete) && <Table.HeadCell>Acciones</Table.HeadCell>}
+            </Table.Row>
+          </Table.Head>
+          <Table.Body>
+            {!loading && roles.length === 0 ? <Table.Empty colSpan={(mayEdit || mayDelete) ? 6 : 5} message="No existen roles registrados." /> : roles.map((role, index) => (
+              <Table.Row key={role.id} index={index}>
+                <Table.Cell><LevelMark level={role.level} size={36} /></Table.Cell>
+                <Table.Cell>
+                  <strong style={{ color: "white", fontWeight: 600 }}>{role.name}</strong>
+                  {role.description && <p style={{ color: "#9aa5bb", margin: "4px 0 0", fontSize: 12, maxWidth: 320 }}>{role.description}</p>}
+                </Table.Cell>
+                <Table.Cell><Badge status={role.is_active ? "activo" : "inactivo"} /></Table.Cell>
+                <Table.Cell style={{ minWidth: 240 }}>
+                  {role.permissions?.length ? (
+                    <details>
+                      <summary style={{ color: "#3fe5e5", cursor: "pointer", fontSize: 13 }}>
+                        Consultar {role.permissions.length} capacidades
+                      </summary>
+                      <div style={{ display: "grid", gap: 8, marginTop: 8, minWidth: 230, maxWidth: 360, whiteSpace: "normal" }}>
+                        {Object.entries(groupPermissionsByModule(role.permissions)).map(([module, permissions]) => (
+                          <section key={module} aria-label={module}>
+                            <strong style={{ display: "block", color: "#cbd5e1", fontSize: 12, marginBottom: 4 }}>{module}</strong>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                              {permissions.map((permission) => <Badge key={permission} variant="gray" dot={false}>{permissionActionLabel(permission)}</Badge>)}
+                            </div>
+                          </section>
+                        ))}
+                      </div>
+                    </details>
+                  ) : <span style={{ color: "#9aa5bb" }}>Sin capacidades adicionales</span>}
+                </Table.Cell>
+                <Table.Cell><span style={{ fontFamily: "'Share Tech Mono', monospace", color: "#c5cdd8" }}>{role.collaborators_count}</span></Table.Cell>
+                {(mayEdit || mayDelete) && <Table.Cell>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 7, minWidth: 190 }}>
+                    {mayEdit && <Button type="button" variant="secondary" size="sm" onClick={() => startEdit(role)}>Editar</Button>}
+                    {mayEdit && role.level !== "L1" && <Button type="button" variant="ghost" size="sm" onClick={() => toggleActive(role)}>{role.is_active ? "Desactivar" : "Activar"}</Button>}
+                    {mayDelete && role.level !== "L1" && role.collaborators_count === 0 && <Button type="button" variant="danger" size="sm" onClick={() => removeRole(role)}>Eliminar</Button>}
+                  </div>
+                </Table.Cell>}
+              </Table.Row>
+            ))}
+          </Table.Body>
+        </Table>
+      </section>
 
-      {/* Modales */}
-      <Modal
-        isOpen={errorModal.isOpen}
-        onClose={() => setErrorModal({ isOpen: false, message: "" })}
-        variant="error"
-        size="sm"
-      >
-        <Modal.Header
-          title="Error"
-          onClose={() => setErrorModal({ isOpen: false, message: "" })}
-        />
-        <Modal.Body>
-          <p style={{ textAlign: "center" }}>{errorModal.message}</p>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button
-            variant="secondary"
-            onClick={() => setErrorModal({ isOpen: false, message: "" })}
-          >
-            Cerrar
-          </Button>
-        </Modal.Footer>
-      </Modal>
-
-      <Modal
-        isOpen={successModal.isOpen}
-        onClose={() => setSuccessModal({ isOpen: false, message: "" })}
-        variant="success"
-        size="sm"
-      >
-        <Modal.Header
-          title="¡Listo!"
-          onClose={() => setSuccessModal({ isOpen: false, message: "" })}
-        />
-        <Modal.Body>
-          <p style={{ textAlign: "center" }}>{successModal.message}</p>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button
-            variant="primary"
-            onClick={() => setSuccessModal({ isOpen: false, message: "" })}
-          >
-            Aceptar
-          </Button>
-        </Modal.Footer>
-      </Modal>
-    </div>
+      {showEditor && (editing ? mayEdit : mayCreate) && (
+        <form onSubmit={saveRole} style={{ ...PANEL_STYLE, display: "grid", gap: 16 }}>
+          <header>
+            <h2 ref={editorHeadingRef} tabIndex={-1} style={{ margin: 0, color: "white", fontFamily: "'Rajdhani', sans-serif", fontSize: 22, outlineColor: "#3fe5e5" }}>{editing ? `Editar ${editing.name}` : "Crear rol organizacional"}</h2>
+            <p style={{ color: "#9aa5bb", margin: "4px 0 0", fontSize: 13 }}>El nivel funcional es fijo; los permisos seleccionados se validan también en el servidor.</p>
+          </header>
+          <label style={{ display: "grid", gap: 6, color: "#cbd5e1" }}>Nombre
+            <input style={FIELD_STYLE} required minLength={2} maxLength={50} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+          </label>
+          <label style={{ display: "grid", gap: 6, color: "#cbd5e1" }}>Nivel funcional
+            <select style={FIELD_STYLE} value={form.level} disabled={Boolean(editing)} onChange={(event) => setForm({ ...form, level: event.target.value, permissions: [] })}>
+              {["L1", "L2", "L3", "L4", "L5"].map((level) => <option key={level} value={level}>{level}</option>)}
+            </select>
+          </label>
+          <label style={{ display: "grid", gap: 6, color: "#cbd5e1" }}>Descripción
+            <textarea style={{ ...FIELD_STYLE, minHeight: 84, resize: "vertical" }} maxLength={1000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
+          </label>
+          {editing && editing.level !== "L1" && <label style={{ display: "flex", gap: 8, alignItems: "center", color: "#cbd5e1" }}><input type="checkbox" checked={form.is_active} onChange={(event) => setForm({ ...form, is_active: event.target.checked })} /> Rol activo</label>}
+          <fieldset disabled={Boolean(editing && !editing.permissions_editable)} style={{ border: "1px solid rgba(63,229,229,.2)", borderRadius: 8, display: "grid", gap: 8, padding: 14 }}>
+            <legend style={{ padding: "0 6px", color: "#3fe5e5" }}>Permisos disponibles para {form.level}</legend>
+            {editing && !editing.permissions_editable && <p style={{ margin: 0, color: "#9aa5bb" }}>Los permisos del rol L1 existente se conservan; aquí solo se editan nombre y descripción.</p>}
+            {levelPermissions.length === 0 ? <p style={{ margin: 0, color: "#9aa5bb" }}>Sin capacidades disponibles para este nivel.</p> : Object.entries(groupPermissionsByModule(levelPermissions.map((item) => item.key))).map(([module, permissions]) => (
+              <section key={module} style={{ display: "grid", gap: 5, padding: "8px 0", borderTop: "1px solid rgba(255,255,255,.06)" }}>
+                <strong style={{ color: "#cbd5e1", fontSize: 13 }}>{module}</strong>
+                {permissions.map((key) => (
+                  <label key={key} style={{ display: "flex", gap: 8, alignItems: "flex-start", color: "#cbd5e1" }}>
+                    <input type="checkbox" checked={form.permissions.includes(key)} onChange={() => togglePermission(key)} />
+                    <span>{permissionActionLabel(key)}</span>
+                  </label>
+                ))}
+              </section>
+            ))}
+          </fieldset>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
+            <Button type="button" variant="secondary" disabled={saving} onClick={() => { setEditing(null); setShowEditor(false); setForm(EMPTY_FORM); }}>Cancelar</Button>
+            <Button type="submit" isLoading={saving}>{saving ? "Guardando…" : "Guardar"}</Button>
+          </div>
+        </form>
+      )}
+    </main>
   );
 }

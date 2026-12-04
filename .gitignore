@@ -7,10 +7,10 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 
-# Variables de entorno (nunca se suben, ni siquiera archivos de ejemplo)
+# Variables de entorno reales; los ejemplos sin secretos sí se versionan
 .env
 .env.*
-infra/replication/.runtime/
+!.env.example
 
 # Documentacion interna de uso local del equipo (no se publica)
 BACKEND_STANDARDS.md
@@ -40,7 +40,10 @@ logs
 
 # Proyecto de referencia local (no se publica)
 /.elisa/
+
+# Herramientas locales y artefactos históricos
 /.claude/
 /.kiro/
 /.copilot/
 /.bedrock/
+/infra/replication/.runtime/

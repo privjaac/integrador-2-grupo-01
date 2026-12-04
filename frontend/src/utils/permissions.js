@@ -48,35 +48,35 @@ export const ROLES = {
     level: 1,
     label: "Superadmin",
     // Superadmin accede a todas las rutas del sistema
-    routes: ["/dashboard", "/clientes", "/usuarios", "/roles", "/catalogo"],
+    routes: ["/dashboard", "/clientes", "/usuarios", "/roles", "/catalogo", "/proyectos", "/tareas"],
   },
 
   L2: {
     level: 2,
     label: "Scrum Master",
     // Scrum Master ve todo excepto gestión de roles
-    routes: ["/clientes", "/usuarios", "/catalogo"],
+    routes: ["/dashboard", "/clientes", "/proyectos", "/usuarios", "/roles", "/catalogo", "/tareas"],
   },
 
   L3: {
     level: 3,
     label: "Tech Lead",
     // Tech Lead gestiona clientes, usuarios y catálogo
-    routes: ["/clientes", "/usuarios", "/catalogo"],
+    routes: ["/dashboard", "/clientes", "/proyectos", "/usuarios", "/roles", "/catalogo", "/tareas"],
   },
 
   L4: {
     level: 4,
     label: "Líder",
     // Líder gestiona clientes y usuarios
-    routes: ["/clientes", "/usuarios"],
+    routes: ["/usuarios", "/roles", "/tareas"],
   },
 
   L5: {
     level: 5,
     label: "Developer",
     // Developer solo accede a clientes
-    routes: ["/clientes"],
+    routes: ["/roles", "/tareas"],
   },
 };
 
@@ -95,34 +95,104 @@ export const ROLES = {
 // ==============================================================================
 
 const PERMISSIONS = {
+  incidents: {
+    view: ["L1", "L2", "L3", "L4", "L5"],
+    report: ["L1", "L2", "L3", "L4", "L5"],
+    triage: ["L1", "L2"],
+    work: ["L1", "L2", "L3", "L4"],
+  },
+  notifications: {
+    view: ["L1", "L2", "L3"],
+    configure: ["L1", "L2"],
+  },
   // ── MÓDULO CLIENTES ──────────────────────────────────────────────────────
   clients: {
-    // Todos los roles pueden ver clientes
-    view: ["L1", "L2", "L3", "L4", "L5"],
-    // L1 a L4 pueden crear clientes — L5 (Developer) no
-    create: ["L1", "L2", "L3", "L4"],
-    // L1 a L4 pueden editar clientes
-    edit: ["L1", "L2", "L3", "L4"],
-    // Solo L1 y L2 pueden desactivar clientes
-    delete: ["L1", "L2"],
+    // CRM-002/003/008/009: lectura L1/L2/L3.
+    view: ["L1", "L2", "L3"],
+    // CRM-001: creación L1/L2.
+    create: ["L1", "L2"],
+    // CRM-004 solicita; no aplica cambios directos.
+    edit: ["L1", "L2", "L3"],
+    // CRM-007 solicita la baja; L1 resuelve y la interfaz limita la cola.
+    delete: ["L1", "L2", "L3"],
+    resolveChange: ["L1", "L2"],
+    resolveDeactivation: ["L1"],
+  },
+
+  // ── MÓDULO PROYECTOS (F2-01) ─────────────────────────────────────────────
+  // L2 crea; L2 y L3 consultan. La autorización no se hereda por jerarquía.
+  projects: {
+    view: ["L2", "L3"],
+    create: ["L2"],
+    enterTechnicalValidation: ["L3"],
+    returnProjectToExecution: ["L3"],
+    classifyProjectTasks: ["L3"],
+    evaluateProjectClosure: ["L3"],
+    markProjectReadyForDelivery: ["L3"],
+    authorizeProjectDelivery: ["L2"],
+    recordProjectDelivery: ["L2"],
+    formalizeProjectDelivery: ["L2"],
+    reviewProjectDeliveryVersion: ["L3"],
+    authorizeProjectStart: ["L2"],
+    startProject: ["L3"],
+    associateContractedServices: ["L3"],
+    requestProjectCancellation: ["L2"],
+    evaluateProjectCancellation: ["L3"],
+    resolveProjectCancellation: ["L2"],
+    resolveExceptionalCancellation: ["L1"],
+    resolveExceptionalResumption: ["L1"],
+    manageSubstitutions: ["L1", "L3"],
+    viewSubstitutions: ["L1", "L2", "L3"],
+    edit: [],
+    delete: [],
+  },
+  tasks: {
+    view: ["L3", "L4", "L5"],
+    create: ["L3", "L4"],
+    assign: ["L4"],
+    start: ["L5"],
+    submitReview: ["L5"],
+    review: ["L4"],
+    reassign: ["L3", "L4"],
+    removeExecutor: ["L3", "L4"],
+    blockTask: ["L3", "L4"],
+    unblockTask: ["L3", "L4"],
+    reportIncident: ["L5"],
+    reopen: ["L3"],
+    proposeCancellation: ["L4"],
+    evaluateCancellation: ["L3"],
+    reviewCancellationCommercial: ["L2"],
+    applyCancellation: ["L3"],
+    designate: ["L2"],
+    withdrawCoordination: ["L2"],
+    delegate: ["L3"],
+    withdrawLeadership: ["L3"],
+    manageTeam: ["L4"],
+    withdrawTeam: ["L4"],
   },
 
   // ── MÓDULO USUARIOS (COLABORADORES) ─────────────────────────────────────
   users: {
-    // L1 a L4 pueden ver usuarios
+    // PB-COL-002/006: listado y detalle para L1 a L4.
     view: ["L1", "L2", "L3", "L4"],
-    // L1 a L4 pueden crear usuarios (respetando jerarquía — validado en backend)
+    // PB-COL-005/R-B3-01-A: la matriz final por nivel se valida también en backend.
     create: ["L1", "L2", "L3", "L4"],
-    // L1 a L3 pueden editar usuarios
-    edit: ["L1", "L2", "L3"],
-    // Solo L1 puede desactivar usuarios
-    delete: ["L1"],
+    // PB-COL-003/004: competencia SA/SM, sujeta al nivel y al objetivo.
+    edit: ["L1", "L2"],
+    activate: ["L1", "L2"],
+    deactivate: ["L1", "L2"],
+    delete: [],
+  },
+
+  collaboratorPayments: {
+    view: ["L1", "L2"],
+    record: ["L1", "L2"],
   },
 
   // ── MÓDULO ROLES ─────────────────────────────────────────────────────────
   roles: {
-    // Solo L1 y L2 pueden ver la sección de roles
-    view: ["L1", "L2"],
+    // PB-ROL-001/003: cualquier colaborador autenticado puede consultar roles.
+    view: ["L1", "L2", "L3", "L4", "L5"],
     // Solo L1 puede crear roles
     create: ["L1"],
     // Solo L1 puede editar roles
@@ -143,12 +213,16 @@ const PERMISSIONS = {
     delete: ["L1"],
   },
 
-  //MODULO DASHBOARD — SOLO EL SUPERADMIN PUEDE VER EL DASHBOARD
+  // PB-REP-003/006/009: dashboard por rol; finanzas se filtran en backend.
   dashboard: {
-    view: ["L1"], // solo el superadmin puede ver el dashboard
+    view: ["L1", "L2", "L3"],
     create: [],
     edit: [],
     delete: [],
+  },
+  platforms: {
+    view: ["L1", "L2", "L3"],
+    manage: ["L1", "L2"],
   },
 
   // ── MÓDULO DE ADMINISTRACIÓN DEL SISTEMA ─────────────────────────────────
@@ -203,7 +277,29 @@ export function can(user, module, action) {
   if (!allowedRoles) return false;
 
   // Verifica si el rol del usuario está en la lista de roles permitidos
-  return allowedRoles.includes(user.role);
+  // Las capacidades recibidas del servidor pueden reducir el alcance del
+  // nivel, pero nunca ampliarlo. Esto mantiene menú, rutas y acciones dentro
+  // del mismo techo funcional aprobado aunque una sesión esté obsoleta.
+  return allowedRoles.includes(user.role)
+    && (!Array.isArray(user.permissions)
+      || user.permissions.includes(`${module}.${action}`));
+}
+
+// Verifica alcance ordinario de administración de colaboradores. La capacidad
+// del actor nunca permite gestionar su propia cuenta ni una cuenta L1.
+export function canManageCollaborator(user, collaborator) {
+  if (!user?.role || !collaborator || String(user.id) === String(collaborator.id)) {
+    return false;
+  }
+  const actorLevel = Number(user.role.slice(1));
+  if (![1, 2].includes(actorLevel)) return false;
+  if (user.role === "L1" && collaborator.role_level === "L1") return false;
+  const targetRole = collaborator.role_level || collaborator.role;
+  const targetLevel = typeof targetRole === "string"
+    ? Number(targetRole.slice(1))
+    : Number(targetRole);
+  return Number.isInteger(actorLevel) && Number.isInteger(targetLevel)
+    && targetLevel > 1;
 }
 
 // ------------------------------------------------------------------------------
@@ -229,7 +325,36 @@ export function canAccessRoute(user, route) {
   // Si no hay usuario, no hay acceso
   if (!user || !user.role) return false;
 
-  // Busca el rol en la definición de roles
+  const routePermission = {
+    "/proyectos/excepcionales": ["projects", "resolveExceptionalCancellation"],
+    "/notificaciones/configuracion": ["notifications", "configure"],
+    "/incidentes": ["incidents", "view"],
+    "/notificaciones-alertas": ["notifications", "view"],
+    "/dashboard": ["dashboard", "view"],
+    "/clientes": ["clients", "view"],
+    "/proyectos": ["projects", "view"],
+    "/tareas": ["tasks", "view"],
+    "/usuarios": ["users", "view"],
+    "/colaboradores/pagos": ["collaboratorPayments", "view"],
+    "/roles": ["roles", "view"],
+    "/catalogo": ["catalog", "view"],
+  };
+  const matchingPath = Object.keys(routePermission).find(
+    (path) => route === path || route.startsWith(`${path}/`),
+  );
+  if (matchingPath) {
+    const [module, action] = routePermission[matchingPath];
+    // L2 enters the task workspace for coordination operations even though
+    // the task read/list capability itself remains limited to L3–L5.
+    if (matchingPath === "/tareas") {
+      return can(user, "tasks", "view")
+        || can(user, "tasks", "designate")
+        || can(user, "tasks", "reviewCancellationCommercial");
+    }
+    return can(user, module, action);
+  }
+
+  // Busca el rol en la definición de roles para clientes antiguos/sin permisos serializados.
   const roleDef = ROLES[user.role];
 
   // Si el rol no existe en la definición, no hay acceso
@@ -241,6 +366,28 @@ export function canAccessRoute(user, route) {
     (allowedRoute) =>
       route === allowedRoute || route.startsWith(allowedRoute + "/"),
   );
+}
+
+// Preserva Clientes como destino habitual cuando está autorizado. Para roles
+// operativos sin acceso al CRM, usa Tareas, cuya capacidad se verifica con la
+// misma matriz efectiva que protege la ruta.
+export function getInitialRoute(user, preferredRoute = null) {
+  const candidates = [
+    preferredRoute,
+    "/clientes",
+    "/tareas",
+    "/proyectos",
+    "/usuarios",
+    "/roles",
+    "/catalogo",
+    "/dashboard",
+    "/colaboradores/pagos",
+    "/notificaciones-alertas",
+    "/notificaciones/configuracion",
+    "/proyectos/excepcionales",
+    "/incidentes",
+  ];
+  return candidates.find((route) => route && canAccessRoute(user, route)) || null;
 }
 
 // ------------------------------------------------------------------------------
@@ -265,7 +412,7 @@ export function getAccessibleRoutes(user) {
 
   if (!roleDef) return [];
 
-  return roleDef.routes;
+  return [...new Set([...roleDef.routes, "/incidentes"])].filter((route) => canAccessRoute(user, route));
 }
 
 // ------------------------------------------------------------------------------
@@ -340,15 +487,21 @@ export function canManageUser(currentUser, targetRole) {
 //           Ej: [{ value: 'L3', label: 'Tech Lead' }, ...]
 // ------------------------------------------------------------------------------
 
-export function getCreatableRoles(user) {
+export function getCreatableRoles(user, availableRoles = null) {
   if (!user || !user.role) return [];
 
   const currentLevel = getRoleLevel(user);
 
-  // Filtra los roles que tienen nivel mayor al del usuario actual
-  // (solo puede crear usuarios de menor jerarquía)
+  if (Array.isArray(availableRoles)) {
+    return availableRoles
+      .filter((role) => role.is_active !== false && (Number(role.hierarchy) > currentLevel || (user.role === "L1" && Number(role.hierarchy) === 1)))
+      .map((role) => ({ value: String(role.id), label: `L${role.hierarchy} — ${role.name}` }));
+  }
+
+  // La excepción L1→L1 aplica únicamente a la creación; en los demás casos
+  // se conserva la matriz de HU-24 por nivel funcional.
   return Object.entries(ROLES)
-    .filter(([, roleDef]) => roleDef.level > currentLevel)
+    .filter(([, roleDef]) => roleDef.level > currentLevel || (user.role === "L1" && roleDef.level === 1))
     .map(([roleKey, roleDef]) => ({
       value: roleKey,
       label: roleDef.label,

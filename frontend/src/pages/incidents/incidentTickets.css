@@ -1,0 +1,25 @@
+.incident-page { color: #e2e8f0; display: grid; gap: 1rem; }
+.incident-card { padding: 1.2rem; border: 1px solid #293249; border-radius: .65rem; background: #111427; min-width: 0; }
+.incident-page h1 { margin: 0; font-size: 1.7rem; }
+.incident-page h2 { margin: 0; font-size: 1.15rem; }
+.incident-page header p { color: #a8b3c7; margin-bottom: 0; }
+.incident-form { display: grid; gap: .8rem; }
+.incident-form button { justify-self: start; }
+.incident-page label { display: grid; gap: .3rem; font-weight: 600; }
+.incident-page :is(input, select, textarea) { color: inherit; background: #0b0d1a; border: 1px solid #435370; border-radius: .35rem; padding: .55rem; font: inherit; max-width: 100%; }
+.incident-page :is(input, select, textarea, summary):focus-visible { outline: 2px solid #3fe5e5; outline-offset: 2px; }
+.incident-toolbar, .incident-pagination { display: flex; gap: .8rem; align-items: end; flex-wrap: wrap; }
+.incident-toolbar > div:first-child { margin-right: auto; }
+.incident-toolbar small, .incident-secondary { color: #a8b3c7; }
+.incident-secondary { display: block; margin-top: .2rem; }
+.incident-table-wrap { margin: .75rem 0; overflow-x: auto; }
+.incident-page table { width: 100%; border-collapse: collapse; text-align: left; font-size: .88rem; }
+.incident-page :is(th, td) { padding: .58rem; border-bottom: 1px solid #293249; vertical-align: top; }
+.incident-page summary { cursor: pointer; }
+.incident-page details { min-width: 10rem; }
+.incident-code { overflow-wrap: anywhere; font-size: .76rem; color: #83e9e9; }
+.incident-description { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 24rem; }
+.incident-actions { display: grid; gap: .3rem; margin-bottom: .35rem; }
+.incident-message, .incident-error { padding: .6rem; margin: 0; border-radius: .35rem; }
+.incident-message { color: #b9f6de; background: #12342c; }
+.incident-error { color: #ffd6d6; background: #451c29; }

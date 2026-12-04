@@ -6,12 +6,13 @@
 // El historial de cambios se muestra al final de la página.
 // ==============================================================================
 
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import { can } from "../../utils/permissions";
-import { getClientById, deactivateClient } from "../../api/clients";
+import { getClientById, requestClientDeactivation, getClientHistory } from "../../api/clients";
 import { getNextCupe, changeCupe, getCupeHistory } from "../../api/cupe";
+import { loadRecordWithOptionalHistories } from "../../utils/detailLoader";
 import {
   formatDate,
   formatDateRelative,
@@ -23,6 +24,9 @@ import Button from "../../components/ui/Button";
 import Modal from "../../components/ui/Modal";
 import LoadingSpinner from "../../components/ui/LoadingSpinner";
 import CupeChangeModal from "../../components/ui/CupeChangeModal";
+import ContractedServicesPanel from "./ContractedServicesPanel";
+import ClientPaymentsPanel from "./ClientPaymentsPanel";
+import CommercialObligationsPanel from "./CommercialObligationsPanel";
 
 function DetailRow({ label, value, valueColor }) {
   return (
@@ -109,7 +113,11 @@ export default function ClientDetail() {
 
   const [client, setClient] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [cupeHistory, setCupeHistory] = useState([]);
+  const [clientHistory, setClientHistory] = useState([]);
+  const [historyError, setHistoryError] = useState("");
+  const [deactivationReason, setDeactivationReason] = useState("");
 
   // Modal de dar de baja
   const [bajaModal, setBajaModal] = useState({ isOpen: false });
@@ -128,38 +136,40 @@ export default function ClientDetail() {
 
   // ── CARGA ──────────────────────────────────────────────────────────────────
 
-  const loadClient = async () => {
+  const loadClient = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError("");
     try {
-      const [clientData, history] = await Promise.all([
-        getClientById(id),
-        getCupeHistory("client", id),
-      ]);
-      setClient(clientData);
-      setCupeHistory(history);
+      const { record, histories, hasHistoryError } = await loadRecordWithOptionalHistories(
+        () => getClientById(id),
+        [() => getCupeHistory("client", id), () => getClientHistory(id)],
+      );
+      setClient(record);
+      setCupeHistory(histories[0]);
+      setClientHistory(histories[1]);
+      setHistoryError(hasHistoryError ? "El cliente está cargado, pero no se pudo cargar todo su historial." : "");
     } catch (err) {
-      setErrorModal({
-        isOpen: true,
-        message: err.userMessage || "Error al cargar el cliente.",
-      });
+      setClient(null);
+      setLoadError(err.userMessage || "No se pudo cargar el cliente.");
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [id]);
 
   useEffect(() => {
     loadClient();
-  }, [id]);
+  }, [loadClient]);
 
   // ── DAR DE BAJA ────────────────────────────────────────────────────────────
 
   const handleBaja = async () => {
     setIsDeactivating(true);
     try {
-      await deactivateClient(id);
+      await requestClientDeactivation(id, deactivationReason);
       setBajaModal({ isOpen: false });
       setSuccessModal({
         isOpen: true,
-        message: `Cliente "${client.name}" dado de baja correctamente.`,
+        message: `Solicitud de baja de "${client.name}" enviada para aprobación.`,
       });
       await loadClient();
     } catch (err) {
@@ -180,7 +190,7 @@ export default function ClientDetail() {
     try {
       const newCupe = await getNextCupe("client");
       setCupeModal({ isOpen: true, newCupe });
-    } catch (err) {
+    } catch {
       setErrorModal({
         isOpen: true,
         message: "Error al generar el nuevo CUPE.",
@@ -214,7 +224,7 @@ export default function ClientDetail() {
   if (!client)
     return (
       <div style={{ textAlign: "center", padding: "4rem", color: "#8892a4" }}>
-        <p>Cliente no encontrado.</p>
+        <p role={loadError ? "alert" : undefined}>{loadError || "Cliente no encontrado."}</p>
         <Button
           variant="secondary"
           onClick={() => navigate("/clientes")}
@@ -243,6 +253,7 @@ export default function ClientDetail() {
         gap: "1.5rem",
       }}
     >
+      {historyError && <p role="status" style={{ color: "#f3c969", margin: 0 }}>{historyError}</p>}
       {/* Header */}
       <div>
         <button
@@ -392,7 +403,7 @@ export default function ClientDetail() {
           </div>
 
           <div style={{ display: "flex", gap: "0.75rem", flexShrink: 0 }}>
-            {can(user, "clients", "edit") && (
+            {can(user, "clients", "edit") && client.status !== "inactivo" && (
               <Button
                 variant="secondary"
                 onClick={() => navigate(`/clientes/${id}/editar`)}
@@ -613,6 +624,18 @@ export default function ClientDetail() {
         </DetailCard>
       )}
 
+      {can(user, "clients", "view") && (
+        <DetailCard title="Cronología del cliente">
+          {clientHistory.length === 0 ? <p>Sin eventos de CRM registrados.</p> : clientHistory.map((entry) => (
+            <div key={entry.id} style={{ padding: '0.65rem 0', borderBottom: '1px solid rgba(63,229,229,0.12)' }}>
+              <strong>{entry.event_type.replaceAll('_', ' ')}</strong>
+              <div style={{ color: '#8892a4', fontSize: 12 }}>{new Date(entry.occurred_at).toLocaleString()} · actor #{entry.actor_id}</div>
+              {entry.reason && <div>{entry.reason}</div>}
+            </div>
+          ))}
+        </DetailCard>
+      )}
+
       {/* ── HISTORIAL DE CAMBIOS DE CUPE ──────────────────────────────────── */}
       {isSuperAdmin && (
         <DetailCard title="Historial de cambios de CUPE">
@@ -733,6 +756,10 @@ export default function ClientDetail() {
         </DetailCard>
       )}
 
+      {can(user, "clients", "view") && <ContractedServicesPanel clientId={Number(id)} canManage={user?.role === "L2"} />}
+      {can(user, "clients", "view") && (user?.role === "L1" || user?.role === "L2") && <ClientPaymentsPanel clientId={Number(id)} canManage={user?.role === "L2"} />}
+      <CommercialObligationsPanel client={client} user={user} onUpdated={loadClient} />
+
       {/* ── MODALES ─────────────────────────────────────────────────────────── */}
 
       {/* Cambio de CUPE */}
@@ -754,14 +781,15 @@ export default function ClientDetail() {
         size="sm"
       >
         <Modal.Header
-          title="Dar de baja al cliente"
+          title="Solicitar baja del cliente"
           onClose={() => setBajaModal({ isOpen: false })}
         />
         <Modal.Body>
           <p style={{ textAlign: "center" }}>
-            ¿Dar de baja a{" "}
+            ¿Solicitar la baja de{" "}
             <strong style={{ color: "white" }}>{client.name}</strong>?
           </p>
+          <textarea required aria-label="Motivo de baja" value={deactivationReason} onChange={(event) => setDeactivationReason(event.target.value)} placeholder="Motivo obligatorio" />
           <p
             style={{
               textAlign: "center",
@@ -786,7 +814,7 @@ export default function ClientDetail() {
             onClick={handleBaja}
             isLoading={isDeactivating}
           >
-            Sí, dar de baja
+            Enviar solicitud
           </Button>
         </Modal.Footer>
       </Modal>
