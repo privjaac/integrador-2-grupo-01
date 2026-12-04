@@ -174,6 +174,13 @@ export async function evaluateProjectCancellationCommercially(projectId, cancell
   return data;
 }
 
+export async function escalateProjectCancellationToL1(projectId, cancellationId, payload) {
+  const { data } = await axiosInstance.post(
+    `/api/projects/${projectId}/cancellations/${cancellationId}/escalations/l1`, payload,
+  );
+  return data;
+}
+
 export async function decideProjectCancellationExceptionally(projectId, cancellationId, payload) {
   const { data } = await axiosInstance.post(
     `/api/projects/${projectId}/cancellations/${cancellationId}/exceptional-decision`, payload,

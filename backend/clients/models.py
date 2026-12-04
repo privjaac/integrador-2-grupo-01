@@ -1773,3 +1773,59 @@ class CupeLog(models.Model):
 
     def __str__(self):
         return f"{self.old_cupe} → {self.new_cupe} ({self.changed_at.date()})"
+
+
+class IncidentPriority(models.Model):
+    code = models.CharField(max_length=2, primary_key=True)
+    label = models.CharField(max_length=30)
+    response_target_minutes = models.PositiveIntegerField(
+        help_text='Meta operativa propuesta de primera respuesta, no un SLA contractual.',
+    )
+
+    class Meta:
+        db_table = 'incident_priorities'
+        ordering = ['code']
+
+
+class IncidentStatus(models.Model):
+    code = models.CharField(max_length=16, primary_key=True)
+    label = models.CharField(max_length=30)
+
+    class Meta:
+        db_table = 'incident_statuses'
+
+
+class IncidentTicket(models.Model):
+    code = models.CharField(max_length=36, unique=True, editable=False)
+    title = models.CharField(max_length=150)
+    module = models.CharField(max_length=80)
+    description = models.TextField()
+    priority = models.ForeignKey(IncidentPriority, on_delete=models.PROTECT)
+    status = models.ForeignKey(IncidentStatus, on_delete=models.PROTECT)
+    reporter = models.ForeignKey(
+        Collaborator, on_delete=models.PROTECT, related_name='reported_incident_tickets',
+    )
+    assignee = models.ForeignKey(
+        Collaborator, on_delete=models.PROTECT, related_name='assigned_incident_tickets',
+        null=True, blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'incident_tickets'
+        ordering = ['-updated_at', '-id']
+
+
+class IncidentTicketEvent(models.Model):
+    ticket = models.ForeignKey(IncidentTicket, on_delete=models.PROTECT, related_name='events')
+    actor = models.ForeignKey(Collaborator, on_delete=models.PROTECT)
+    status = models.ForeignKey(IncidentStatus, on_delete=models.PROTECT)
+    assignee = models.ForeignKey(
+        Collaborator, null=True, on_delete=models.PROTECT, related_name='+',
+    )
+    occurred_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'incident_ticket_events'
+        ordering = ['-occurred_at', '-id']

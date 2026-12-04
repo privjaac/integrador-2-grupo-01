@@ -1,0 +1,184 @@
+{
+  "title": "ELISA Operación y monitoreo",
+  "uid": "elisa-operacion",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "refresh": "15s",
+  "tags": [
+    "ELISA",
+    "S29",
+    "S30"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Disponibilidad API + BD (sonda independiente)",
+      "description": "La señal de la sonda no es un indicador mensual de SLA.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "elisa-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "elisa-prometheus"
+          },
+          "expr": "probe_success{job=\"elisa_readiness\"}",
+          "legendFormat": "{{environment}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Peticiones al segundo",
+      "description": "RPS de la API, sin sondas de readiness ni scrapes.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "elisa-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "elisa-prometheus"
+          },
+          "expr": "sum by (environment) (rate(elisa_http_requests_total{job=\"elisa_api_metrics\", route!=\"/readyz\"}[5m]))",
+          "legendFormat": "{{environment}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Latencia p95",
+      "description": "Duración de extremo a extremo medida en la API; no es la latencia percibida desde Internet.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "elisa-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "elisa-prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, environment) (rate(elisa_http_request_duration_seconds_bucket{job=\"elisa_api_metrics\", route!=\"/readyz\"}[5m])))",
+          "legendFormat": "{{environment}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "CPU del proceso en equivalentes de núcleo",
+      "description": "1 equivale a un núcleo ocupado; no es porcentaje de capacidad del contenedor.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "elisa-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "elisa-prometheus"
+          },
+          "expr": "rate(process_cpu_seconds_total{job=\"elisa_api_metrics\"}[5m])",
+          "legendFormat": "{{environment}} {{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Fracción de respuestas 5xx",
+      "description": "Sin datos si no hubo tráfico; 0 % si hubo tráfico pero no errores.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "elisa-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "elisa-prometheus"
+          },
+          "expr": "(sum by (environment) (rate(elisa_http_requests_total{job=\"elisa_api_metrics\", route!=\"/readyz\", status=~\"5..\"}[5m])) or 0 * sum by (environment) (rate(elisa_http_requests_total{job=\"elisa_api_metrics\", route!=\"/readyz\"}[5m]))) / sum by (environment) (rate(elisa_http_requests_total{job=\"elisa_api_metrics\", route!=\"/readyz\"}[5m]))",
+          "legendFormat": "{{environment}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      }
+    }
+  ]
+}

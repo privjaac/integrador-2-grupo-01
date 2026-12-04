@@ -71,6 +71,12 @@ const NAV_ITEMS = [
         icon: <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path d="M12 3v18M3 12h18" /><circle cx="12" cy="12" r="9" /></svg>,
       },
       {
+        path: "/incidentes",
+        label: "Tickets de incidentes",
+        module: "incidents",
+        icon: <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} aria-hidden="true"><path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zM13 7v2m0 2v2m0 2v2" /></svg>,
+      },
+      {
         path: "/tareas",
         label: "Tareas",
         module: "tasks",

@@ -1,18 +1,50 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   decideProjectCancellation, decideProjectResumptionCommercially,
-  evaluateProjectCancellation, evaluateProjectCancellationCommercially,
+  escalateProjectCancellationToL1, evaluateProjectCancellation, evaluateProjectCancellationCommercially,
   evaluateProjectResumption, getProjectCancellations, getProjectResumptions,
   openProjectCancellation, recordProjectCancellationEffectivity,
 } from "../../api/projects";
 import Button from "../../components/ui/Button";
 import { ProjectTimeline } from "./ProjectEventDetails";
 import { cancellationEventLabels, resumptionEventLabels } from "./projectEventLabels";
-import { projectCancellationStatus } from "./projectCancellationStatus";
+import { projectCancellationActions, projectCancellationStatus } from "./projectCancellationStatus";
 import "./ProjectsPage.css";
 
 const fieldStyle = { boxSizing: "border-box", padding: "10px 12px", background: "#0b0d1a", color: "white", border: "1px solid rgba(63,229,229,.28)", borderRadius: 6, width: "100%", font: "inherit" };
 const disclosureStyle = { color: "#3fe5e5", cursor: "pointer", fontWeight: 600, padding: "6px 0" };
+function FormalEscalationForm({ busy, onEscalate }) {
+  const initial = { reason: "", evidence: "", source_origin: "", source_reference: "", received_at: "" };
+  const [input, setInput] = useState(initial);
+  const update = (event) => setInput((previous) => ({ ...previous, [event.target.name]: event.target.value }));
+  const receivedAt = new Date(input.received_at);
+  const isValid = Object.values(input).every((value) => value.trim()) && Number.isFinite(receivedAt.getTime());
+  return <details>
+    <summary style={disclosureStyle}>Escalar formalmente a L1</summary>
+    <form style={{ display: "grid", gap: 10, marginTop: 10 }} onSubmit={async (event) => {
+      event.preventDefault();
+      if (busy || !isValid) return;
+      const saved = await onEscalate({
+        is_urgent: true,
+        source_origin: input.source_origin.trim(),
+        source_reference: input.source_reference.trim(),
+        received_at: receivedAt.toISOString(),
+        reason: input.reason.trim(),
+        evidence: input.evidence.trim(),
+      });
+      if (saved) setInput(initial);
+    }}>
+      <p className="project-muted" style={{ margin: 0 }}>Para comunicaciones urgentes verificables. La efectividad queda bloqueada hasta una decisión L1, incluso si L2 ya autorizó.</p>
+      <label>Procedencia de la comunicación<input required maxLength={200} name="source_origin" value={input.source_origin} onChange={update} style={fieldStyle} /></label>
+      <label>Referencia de la comunicación<input required maxLength={200} name="source_reference" value={input.source_reference} onChange={update} style={fieldStyle} /></label>
+      <label>Fecha y hora de recepción (hora local)<input required type="datetime-local" name="received_at" value={input.received_at} onChange={update} style={fieldStyle} /></label>
+      <label>Motivo urgente<textarea required name="reason" value={input.reason} onChange={update} style={fieldStyle} /></label>
+      <label>Evidencia del escalamiento<input required name="evidence" value={input.evidence} onChange={update} style={fieldStyle} /></label>
+      <Button type="submit" disabled={busy || !isValid}>Registrar escalamiento urgente</Button>
+    </form>
+  </details>;
+}
+
 export default function ProjectCancellationPanel({ project, user, canRequest, canEvaluate, canResolve }) {
   const [cancellations, setCancellations] = useState([]);
   const [resumptions, setResumptions] = useState([]);
@@ -52,12 +84,8 @@ export default function ProjectCancellationPanel({ project, user, canRequest, ca
   const effectiveCancellation = cancellationStatus.current?.cancellation;
   const isEffective = Boolean(effectiveCancellation);
   const canOpenCancellation = canRequest && !current && !isEffective && project.status !== "Entregado";
-  const canReview = canEvaluate && current && latestEvent?.event_type === "solicitada";
-  const canMakeEffective = canResolve && current && latestEvent?.event_type === "autorizada";
-  const canEvaluateCommercially = user?.role === "L2" && current && ["evaluacion_tecnica", "escalamiento_l1"].includes(latestEvent?.event_type)
-    && !current.events.some((event) => ["evaluacion_comercial", "decision_l1_autorizada", "decision_l1_denegada"].includes(event.event_type));
-  const canDecideCommercially = user?.role === "L2" && current && latestEvent?.event_type === "evaluacion_comercial";
-  const canApplyEffectivity = canResolve && current && ["autorizada", "decision_l1_autorizada"].includes(latestEvent?.event_type);
+  const { canReview, canEscalate, canEvaluateCommercially, canDecideCommercially, canApplyEffectivity, awaitsL1 } =
+    projectCancellationActions(current?.events, { canEvaluate, canResolve, role: user?.role });
   const existingResumption = effectiveCancellation && resumptions.find((item) => item.cancellation_id === effectiveCancellation.id);
   const canEvaluateResume = user?.role === "L3" && effectiveCancellation && !existingResumption;
   const canDecideResume = user?.role === "L2" && existingResumption
@@ -70,8 +98,10 @@ export default function ProjectCancellationPanel({ project, user, canRequest, ca
     try {
       await action();
       await refresh();
+      return true;
     } catch (requestError) {
       setError(requestError.userMessage || requestError.response?.data?.detail || "No se pudo registrar la actuación.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -155,7 +185,9 @@ export default function ProjectCancellationPanel({ project, user, canRequest, ca
         </div>
         </details>
       </div>}
-      {canMakeEffective && <p role="status">La efectividad L2 solo puede registrarse si se acredita la competencia ordinaria conforme a las decisiones vigentes.</p>}
+      {awaitsL1 && <p role="status" className="project-muted">Pendiente de decisión L1. Mientras tanto no se puede registrar la efectividad.</p>}
+      {canEscalate && <FormalEscalationForm key={current.id} busy={busy}
+        onEscalate={(payload) => run(() => escalateProjectCancellationToL1(project.id, current.id, payload))} />}
       {canApplyEffectivity && <div style={{ display: "grid", gap: 8 }}>
         <details>
         <summary style={disclosureStyle}>Registrar constancia de efectividad</summary>

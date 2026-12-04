@@ -53,9 +53,20 @@ class OrganizationalRoleTests(TransactionTestCase):
             and not route.path.startswith('/api/auth/') and route.name != 'get_me'
         ]
         self.assertTrue(protected_routes)
+        # These exact routes require authentication, then enforce inbox scope per
+        # recipient instead of a broad role capability. See the inbox scope test
+        # in test_tasks.py (unauthenticated, own recipient, and foreign recipient).
+        owner_scoped_inbox = {
+            ('list_internal_notifications', '/api/notifications/internal/', frozenset({'GET'})),
+            ('mark_internal_notification_read', '/api/notifications/internal/{notification_id}/read',
+             frozenset({'PATCH'})),
+        }
         self.assertEqual(
-            sorted(route.name for route in protected_routes if route.name not in ROUTE_CAPABILITIES),
-            [],
+            {
+                (route.name, route.path, frozenset(route.methods))
+                for route in protected_routes if route.name not in ROUTE_CAPABILITIES
+            },
+            owner_scoped_inbox,
         )
 
     def test_permission_subset_is_enforced_and_revocation_is_immediate(self):

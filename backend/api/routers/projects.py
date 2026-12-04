@@ -1752,8 +1752,10 @@ def record_project_cancellation_l1_escalation(
             if cancellation is None:
                 raise HTTPException(status_code=404, detail='Solicitud de cancelación no encontrada')
             latest = cancellation_latest_event(cancellation)
+            # A formal exception can supersede an ordinary L2 authorization before
+            # effectivity. The original authorization remains in the case history.
             if latest is None or latest.event_type in {
-                'autorizada', 'denegada', 'decision_l1_autorizada',
+                'denegada', 'decision_l1_autorizada',
                 'decision_l1_denegada', 'efectiva',
             }:
                 raise HTTPException(status_code=409, detail='El caso ya no admite nuevos escalamientos')
@@ -2094,9 +2096,15 @@ def decide_project_cancellation_exceptionally(
             latest = cancellation_latest_event(cancellation)
             if latest is None or latest.event_type not in {'evaluacion_tecnica', 'evaluacion_comercial', 'escalamiento_l1'}:
                 raise HTTPException(status_code=409, detail='El caso no admite decisión excepcional L1')
-            if any(item.event_type in {'autorizada', 'denegada', 'decision_l1_autorizada', 'decision_l1_denegada', 'efectiva'}
+            if any(item.event_type in {'denegada', 'decision_l1_autorizada', 'decision_l1_denegada', 'efectiva'}
                    for item in cancellation.events.all()):
                 raise HTTPException(status_code=409, detail='El caso ya fue decidido')
+            prior_l2_authorization = cancellation.events.filter(event_type='autorizada').first()
+            if prior_l2_authorization is not None and (
+                latest.event_type != 'escalamiento_l1'
+                or (latest.occurred_at, latest.id) <= (prior_l2_authorization.occurred_at, prior_l2_authorization.id)
+            ):
+                raise HTTPException(status_code=409, detail='La autorización L2 requiere un escalamiento posterior')
             technical, commercial = require_l1_exception_evaluations(cancellation)
             if payload.authorized and cancellation.events.filter(event_type='escalamiento_l1').exists() and not l1_exception_is_accredited(cancellation):
                 raise HTTPException(status_code=409, detail='El escalamiento no acredita una intervención L1')

@@ -6,6 +6,10 @@ subset of the capabilities allowed for that level.
 """
 
 CAPABILITY_LEVELS = {
+    'incidents.view': {'L1', 'L2', 'L3', 'L4', 'L5'},
+    'incidents.report': {'L1', 'L2', 'L3', 'L4', 'L5'},
+    'incidents.triage': {'L1', 'L2'},
+    'incidents.work': {'L1', 'L2', 'L3', 'L4'},
     'notifications.view': {'L1', 'L2', 'L3'},
     'notifications.configure': {'L1', 'L2'},
     'clients.view': {'L1', 'L2', 'L3'},
@@ -106,6 +110,11 @@ def effective_permissions(role) -> list[str]:
 
 
 ROUTE_CAPABILITIES = {
+    'get_incident_ticket_options': 'incidents.view',
+    'list_incident_tickets': 'incidents.view',
+    'create_incident_ticket': 'incidents.report',
+    'assign_incident_ticket': 'incidents.triage',
+    'advance_incident_ticket': 'incidents.view',
     'get_commercial_notice_config': 'notifications.configure',
     'update_commercial_notice_config': 'notifications.configure',
     'list_upcoming_commercial_notices': 'notifications.view',

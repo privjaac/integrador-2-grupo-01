@@ -1290,22 +1290,27 @@ class TaskWorkflowApiTests(TransactionTestCase):
         created = self.create('L4', status='Asignada', assignee=self.people['L5'])
         self.assertEqual(created.status_code, 201, created.text)
         notification = InternalNotification.objects.get(recipient=self.people['L5'])
-        own = self.api.get('/api/notifications/internal/', headers=self.headers['L5'])
+        inbox_url = '/api/notifications/internal/'
+        read_url = f'{inbox_url}{notification.id}/read'
+        self.assertEqual(self.api.get(inbox_url).status_code, 401)
+        self.assertEqual(self.api.patch(read_url).status_code, 401)
+        notification.refresh_from_db()
+        self.assertIsNone(notification.read_at)
+        own = self.api.get(inbox_url, headers=self.headers['L5'])
         self.assertEqual(own.status_code, 200, own.text)
         self.assertEqual(own.json()['unread_count'], 1)
         self.assertEqual(own.json()['items'][0]['id'], notification.id)
         self.assertEqual(self.api.get(
             '/api/notifications/internal/', headers=self.headers['L2'],
         ).status_code, 403)
-        foreign = self.api.patch(
-            f'/api/notifications/internal/{notification.id}/read', headers=self.headers['L4'],
-        )
+        other_inbox = self.api.get(inbox_url, headers=self.headers['L4'])
+        self.assertEqual(other_inbox.status_code, 200, other_inbox.text)
+        self.assertNotIn(notification.id, [item['id'] for item in other_inbox.json()['items']])
+        foreign = self.api.patch(read_url, headers=self.headers['L4'])
         self.assertEqual(foreign.status_code, 404)
         notification.refresh_from_db()
         self.assertIsNone(notification.read_at)
-        read = self.api.patch(
-            f'/api/notifications/internal/{notification.id}/read', headers=self.headers['L5'],
-        )
+        read = self.api.patch(read_url, headers=self.headers['L5'])
         self.assertEqual(read.status_code, 200, read.text)
         notification.refresh_from_db()
         self.assertIsNotNone(notification.read_at)

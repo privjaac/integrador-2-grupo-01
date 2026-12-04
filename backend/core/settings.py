@@ -165,6 +165,10 @@ def _env_int(name, default, minimum=0):
 
 DB_REPLICA_ENABLED = os.getenv('DB_REPLICA_ENABLED', 'False').lower() == 'true'
 DB_POOL_TIMEOUT = _env_int('DB_POOL_TIMEOUT', 10, 1)
+# Bound each psycopg retry cycle after a refused connection. A shorter cycle
+# allows subsequent traffic to trigger a fresh dial instead of waiting on
+# the driver's (by default up to five minute) exponential retry series.
+DB_POOL_RECONNECT_TIMEOUT = _env_int('DB_POOL_RECONNECT_TIMEOUT', 10, 1)
 
 
 def _pool_options(prefix, default_min_size, default_max_size):
@@ -180,6 +184,7 @@ def _pool_options(prefix, default_min_size, default_max_size):
             'min_size': min_size,
             'max_size': max_size,
             'timeout': DB_POOL_TIMEOUT,
+            'reconnect_timeout': DB_POOL_RECONNECT_TIMEOUT,
         },
     }
 

@@ -41,6 +41,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.security import HTTPBearer
 from django.conf import settings
 from api.safe_response import SafeJSONResponse
+from api.observability import install_observability
 from api.dependencies import require_route_permission
 
 # ------------------------------------------------------------------------------
@@ -65,6 +66,7 @@ from api.routers import (
     notifications,
     commercial_notifications,
     elomux_platforms,
+    incident_tickets,
 )
 
 
@@ -94,6 +96,9 @@ app = FastAPI(
     swagger_ui_parameters={"persistAuthorization": True},
     default_response_class=SafeJSONResponse,
 )
+
+
+install_observability(app)
 
 
 @app.exception_handler(RequestValidationError)
@@ -232,6 +237,13 @@ app.include_router(
     commercial_notifications.router,
     prefix='/api/notifications',
     tags=['Avisos comerciales'],
+    dependencies=[Depends(require_route_permission)],
+)
+
+app.include_router(
+    incident_tickets.router,
+    prefix='/api/incidents/tickets',
+    tags=['Tickets de incidentes'],
     dependencies=[Depends(require_route_permission)],
 )
 

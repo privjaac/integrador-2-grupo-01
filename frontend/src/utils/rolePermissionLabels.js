@@ -1,4 +1,5 @@
 const MODULE_LABELS = {
+  incidents: "Tickets de incidentes",
   notifications: "Notificaciones",
   clients: "Clientes y CRM",
   projects: "Proyectos",
@@ -13,6 +14,9 @@ const MODULE_LABELS = {
 };
 
 const ACTION_LABELS = {
+  triage: "Asignar y cerrar tickets",
+  report: "Registrar tickets",
+  work: "Atender tickets asignados",
   view: "Consultar",
   create: "Crear",
   edit: "Modificar",

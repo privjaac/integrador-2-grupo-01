@@ -17,6 +17,15 @@ class CommercialNotificationCenterTests(TransactionTestCase):
     reset_sequences = True
 
     def setUp(self):
+        # TransactionTestCase flushes rows created by data migration 0037.
+        # Seed this fixture explicitly so the API test does not depend on test order.
+        for channel, days in {
+            'whatsapp': [7, 3, 1], 'email': [7], 'internal': [7, 3, 1],
+        }.items():
+            CommercialPaymentNoticeConfig.objects.update_or_create(
+                channel=channel, defaults={'anticipation_days': days, 'is_active': True},
+            )
+
         self.people = {}
         self.headers = {}
         for level in ('L1', 'L2', 'L3', 'L4'):
@@ -92,6 +101,18 @@ class CommercialNotificationCenterTests(TransactionTestCase):
         self.assertEqual({notice.status for notice in notices}, {'disponible'})
         self.assertTrue(all(notice.status != 'entregada' for notice in notices))
         self.assertEqual(InternalNotification.objects.filter(commercial_due=self.due).count(), 1)
+
+    def test_update_reports_uninitialized_channel_without_creating_config(self):
+        CommercialPaymentNoticeConfig.objects.filter(channel='whatsapp').delete()
+
+        response = self.api.put(
+            '/api/notifications/commercial-notice-config/whatsapp', headers=self.headers['L2'],
+            json={'anticipation_days': [5, 2], 'is_active': True},
+        )
+
+        self.assertEqual(response.status_code, 503, response.text)
+        self.assertFalse(CommercialPaymentNoticeConfig.objects.filter(channel='whatsapp').exists())
+        self.assertFalse(CommercialPaymentNoticeConfigEvent.objects.exists())
 
     def test_l3_panel_and_history_hide_contact_and_commercial_evidence(self):
         notice = CommercialPaymentNotice.objects.create(

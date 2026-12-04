@@ -95,6 +95,12 @@ export const ROLES = {
 // ==============================================================================
 
 const PERMISSIONS = {
+  incidents: {
+    view: ["L1", "L2", "L3", "L4", "L5"],
+    report: ["L1", "L2", "L3", "L4", "L5"],
+    triage: ["L1", "L2"],
+    work: ["L1", "L2", "L3", "L4"],
+  },
   notifications: {
     view: ["L1", "L2", "L3"],
     configure: ["L1", "L2"],
@@ -322,6 +328,7 @@ export function canAccessRoute(user, route) {
   const routePermission = {
     "/proyectos/excepcionales": ["projects", "resolveExceptionalCancellation"],
     "/notificaciones/configuracion": ["notifications", "configure"],
+    "/incidentes": ["incidents", "view"],
     "/notificaciones-alertas": ["notifications", "view"],
     "/dashboard": ["dashboard", "view"],
     "/clientes": ["clients", "view"],
@@ -378,6 +385,7 @@ export function getInitialRoute(user, preferredRoute = null) {
     "/notificaciones-alertas",
     "/notificaciones/configuracion",
     "/proyectos/excepcionales",
+    "/incidentes",
   ];
   return candidates.find((route) => route && canAccessRoute(user, route)) || null;
 }
@@ -404,7 +412,7 @@ export function getAccessibleRoutes(user) {
 
   if (!roleDef) return [];
 
-  return roleDef.routes.filter((route) => canAccessRoute(user, route));
+  return [...new Set([...roleDef.routes, "/incidentes"])].filter((route) => canAccessRoute(user, route));
 }
 
 // ------------------------------------------------------------------------------

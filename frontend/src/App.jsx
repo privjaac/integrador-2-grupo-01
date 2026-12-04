@@ -29,6 +29,7 @@ const DashboardPage = lazy(() => import("./pages/dashboard/DashboardPage"));
 const CatalogPage = lazy(() => import("./pages/catalog/CatalogPage"));
 const ProjectsPage = lazy(() => import("./pages/projects/ProjectsPage"));
 const ProjectExceptionalWorklist = lazy(() => import("./pages/projects/ProjectExceptionalWorklist"));
+const IncidentTicketsPage = lazy(() => import("./pages/incidents/IncidentTicketsPage"));
 const TasksPage = lazy(() => import("./pages/tasks/TasksPage"));
 const TaskDeadlineSettingsPage = lazy(() => import("./pages/notifications/TaskDeadlineSettingsPage"));
 const CommercialNotificationsPage = lazy(() => import("./pages/notifications/CommercialNotificationsPage"));
@@ -57,6 +58,7 @@ export default function App() {
             <Route path="/proyectos/excepcionales" element={<ProjectExceptionalWorklist />} />
             <Route path="/tareas" element={<TasksPage />} />
             <Route path="/tareas/detalle/:taskId" element={<TasksPage />} />
+            <Route path="/incidentes" element={<IncidentTicketsPage />} />
             <Route path="/notificaciones/configuracion" element={<TaskDeadlineSettingsPage />} />
             <Route path="/notificaciones-alertas" element={<CommercialNotificationsPage />} />
             <Route path="/clientes/nuevo" element={<ClientForm />} />

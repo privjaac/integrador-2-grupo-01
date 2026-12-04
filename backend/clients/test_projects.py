@@ -797,33 +797,45 @@ class ProjectApiTests(TransactionTestCase):
             },
         )
         self.evaluate_project_cancellation_commercially(project, cancellation_id)
+        l2_planned = timezone.now() + timedelta(minutes=1)
         decision_body = {
             'authorized': True, 'reason': 'Autorización anterior al aviso', 'evidence': 'ACTA-ORDER',
             'commercial_consequences': 'Compromisos revisados; sin efectos financieros automáticos',
             'effectivity_conditions': 'Condiciones aplicables documentadas',
-            'planned_effective_at': (timezone.now() + timedelta(hours=1)).isoformat(),
+            'planned_effective_at': l2_planned.isoformat(),
         }
         authorized = self.api.post(
             f'/api/projects/{project.id}/cancellations/{cancellation_id}/decision',
             headers=self.tokens['L2'], json=decision_body,
         )
         self.assertEqual(authorized.status_code, 200, authorized.text)
+        base = f'/api/projects/{project.id}/cancellations/{cancellation_id}'
+        escalation_payload = {
+            'reason': 'Llegó solicitud formal de intervención L1',
+            'is_urgent': True,
+            'source_origin': 'Expediente del proyecto', 'source_reference': 'DOC-ORDER-01',
+            'received_at': timezone.now().isoformat(), 'evidence': 'EXP-ORDER-ANEXO-01',
+        }
+        effectivity_payload = {
+            'conditions_satisfied': True, 'reason': 'Registrar condición satisfecha', 'evidence': 'EV-ORDER-2',
+        }
+        l1_planned = l2_planned + timedelta(minutes=2)
+        exceptional_payload = {
+            'authorized': True, 'reason': 'Excepción documentada y evaluada', 'evidence': 'ACTA-L1-ORDER',
+            'planned_effective_at': l1_planned.isoformat(),
+        }
+        before_escalation = self.api.post(
+            f'{base}/exceptional-decision', headers=self.tokens['L1'], json=exceptional_payload,
+        )
+        self.assertEqual(before_escalation.status_code, 409, before_escalation.text)
         escalation = self.api.post(
-            f'/api/projects/{project.id}/cancellations/{cancellation_id}/escalations/l1',
-            headers=self.tokens['L2'], json={
-                'reason': 'Llegó solicitud formal de intervención L1',
-                'is_urgent': True,
-                'source_origin': 'Expediente del proyecto', 'source_reference': 'DOC-ORDER-01',
-                'received_at': timezone.now().isoformat(), 'evidence': 'EXP-ORDER-ANEXO-01',
-            },
+            f'{base}/escalations/l1', headers=self.tokens['L2'], json=escalation_payload,
         )
         self.assertEqual(escalation.status_code, 200, escalation.text)
-        effective = self.api.post(
-            f'/api/projects/{project.id}/cancellations/{cancellation_id}/effectivity',
-            headers=self.tokens['L2'], json={
-                'conditions_satisfied': True, 'reason': 'Intento posterior al escalamiento', 'evidence': 'EV-ORDER-2',
-            },
-        )
+        with patch('api.routers.projects.timezone.now', return_value=l2_planned + timedelta(seconds=1)):
+            effective = self.api.post(
+                f'{base}/effectivity', headers=self.tokens['L2'], json=effectivity_payload,
+            )
         self.assertEqual(effective.status_code, 409, effective.text)
         self.assertEqual(
             list(ProjectCancellationEvent.objects.filter(cancellation_id=cancellation_id).values_list('event_type', flat=True)),
@@ -833,6 +845,44 @@ class ProjectApiTests(TransactionTestCase):
         self.assertFalse(ProjectCancellationEvent.objects.filter(
             cancellation_id=cancellation_id, event_type='efectiva',
         ).exists())
+        queue = self.api.get('/api/projects/exceptional-cancellations', headers=self.tokens['L1'])
+        self.assertEqual(queue.status_code, 200, queue.text)
+        self.assertIn(cancellation_id, [item['id'] for item in queue.json()])
+        wrong_actor = self.api.post(
+            f'{base}/exceptional-decision', headers=self.tokens['L2'], json=exceptional_payload,
+        )
+        self.assertEqual(wrong_actor.status_code, 403, wrong_actor.text)
+        with patch('api.routers.projects.timezone.now', return_value=l2_planned + timedelta(seconds=1)):
+            approved = self.api.post(
+                f'{base}/exceptional-decision', headers=self.tokens['L1'], json=exceptional_payload,
+            )
+            self.assertEqual(approved.status_code, 200, approved.text)
+            premature = self.api.post(
+                f'{base}/effectivity', headers=self.tokens['L2'], json=effectivity_payload,
+            )
+            self.assertEqual(premature.status_code, 409, premature.text)
+            self.assertIn('fecha prevista', premature.json()['detail'])
+            closed_escalation = self.api.post(
+                f'{base}/escalations/l1', headers=self.tokens['L2'],
+                json={**escalation_payload, 'source_reference': 'DOC-ORDER-CLOSED'},
+            )
+            self.assertEqual(closed_escalation.status_code, 409, closed_escalation.text)
+        with patch('api.routers.projects.timezone.now', return_value=l1_planned + timedelta(seconds=1)):
+            applied = self.api.post(
+                f'{base}/effectivity', headers=self.tokens['L2'], json=effectivity_payload,
+            )
+            self.assertEqual(applied.status_code, 200, applied.text)
+            terminal_escalation = self.api.post(
+                f'{base}/escalations/l1', headers=self.tokens['L2'],
+                json={**escalation_payload, 'source_reference': 'DOC-ORDER-EFFECTIVE'},
+            )
+            self.assertEqual(terminal_escalation.status_code, 409, terminal_escalation.text)
+        history = list(ProjectCancellationEvent.objects.filter(cancellation_id=cancellation_id))
+        self.assertEqual([item.event_type for item in history], [
+            'solicitada', 'evaluacion_tecnica', 'evaluacion_comercial', 'autorizada',
+            'escalamiento_l1', 'decision_l1_autorizada', 'efectiva',
+        ])
+        self.assertEqual(history[-1].data['authorization_event_id'], history[-2].id)
 
     def test_l2_authorization_and_scoped_l3_start_are_explicit_and_historical(self):
         project = Project.objects.create(client=self.client_record, name='Inicio B4-09')

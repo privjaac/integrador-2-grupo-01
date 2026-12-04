@@ -1,0 +1,42 @@
+groups:
+  - name: elisa_operacion
+    rules:
+      - alert: ElisaApiNoDisponible
+        expr: |
+          probe_success{job="elisa_readiness"} == 0
+          or up{job="elisa_readiness"} == 0
+          or absent(up{job="elisa_readiness"})
+        for: 1m
+        labels: {severity: critical, priority: P1}
+        annotations:
+          summary: "No se pudo confirmar disponibilidad de ELISA desde la sonda."
+          description: "Comprobar API, base de datos y conectividad de la sonda antes de declarar un incidente."
+      - alert: ElisaMetricasNoDisponibles
+        expr: up{job="elisa_api_metrics"} == 0 or absent(up{job="elisa_api_metrics"})
+        for: 1m
+        labels: {severity: warning, priority: P3}
+        annotations:
+          summary: "Prometheus no puede recolectar métricas de ELISA."
+      - alert: ElisaTasaErroresApiAlta
+        expr: |
+          (
+            sum by (environment) (rate(elisa_http_requests_total{job="elisa_api_metrics", route!="/readyz", status=~"5.."}[5m]))
+            /
+            sum by (environment) (rate(elisa_http_requests_total{job="elisa_api_metrics", route!="/readyz"}[5m]))
+          ) > 0.05
+          and on (environment)
+          sum by (environment) (increase(elisa_http_requests_total{job="elisa_api_metrics", route!="/readyz"}[5m])) >= 20
+        for: 1m
+        labels: {severity: critical, priority: P1}
+        annotations:
+          summary: "Más del 5 % de las solicitudes de ELISA devolvieron 5xx."
+          description: "Umbral de operación propuesto, con al menos 20 solicitudes en la ventana."
+      - alert: ElisaLatenciaApiAlta
+        expr: |
+          histogram_quantile(0.95, sum by (le, environment) (rate(elisa_http_request_duration_seconds_bucket{route!="/readyz", job="elisa_api_metrics"}[5m]))) > 1
+          and on (environment)
+          sum by (environment) (increase(elisa_http_request_duration_seconds_count{route!="/readyz", job="elisa_api_metrics"}[5m])) >= 20
+        for: 2m
+        labels: {severity: warning, priority: P2}
+        annotations:
+          summary: "El p95 de ELISA supera 1 segundo."
