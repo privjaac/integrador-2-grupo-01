@@ -11,10 +11,10 @@
 //   VITE_USE_MOCK=false → llama a /api/auth/refresh para renovar tokens
 // ==============================================================================
 
-import { createContext, useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import axiosInstance from "../api/axios";
-
-export const AuthContext = createContext(null);
+import { AuthContext } from "./AuthContextInstance";
+import { isDefinitiveSessionFailure, withCoordinatedRefresh } from "../utils/sessionRefresh";
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === "true";
 
@@ -30,32 +30,58 @@ const TIMER2_DURATION = 24 * 60 * 60 * 1000;
 const TOKEN_REFRESH_MS = 25 * 60 * 1000;
 const CHECK_INTERVAL = 60 * 1000;
 
+function safeUserSummary(data) {
+  return {
+    id: data.id, cupe: data.cupe, username: data.username,
+    first_name: data.first_name, last_name: data.last_name, email: data.email,
+    role: data.role, role_name: data.role_name, role_id: data.role_id,
+    role_active: data.role_active, is_active: data.is_active,
+    permissions: data.permissions,
+  };
+}
+
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(null);
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [sessionRestoreError, setSessionRestoreError] = useState(false);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
 
   const refreshIntervalRef = useRef(null);
   const checkIntervalRef = useRef(null);
 
   const isAuthenticated = token !== null;
+  const retrySessionRestore = useCallback(() => {
+    setRestoreAttempt((attempt) => attempt + 1);
+  }, []);
 
   // ── LOGOUT ────────────────────────────────────────────────────────────────
 
-  const logout = useCallback(() => {
+  const clearLocalSession = useCallback(() => {
     setToken(null);
     setUser(null);
+    window.__elisa_token__ = null;
     localStorage.removeItem(KEY_USER);
     localStorage.removeItem(KEY_REFRESH);
     localStorage.removeItem(KEY_LAST_CLICK);
     localStorage.removeItem(KEY_TIMER2_START);
+    setSessionRestoreError(false);
     clearInterval(refreshIntervalRef.current);
     clearInterval(checkIntervalRef.current);
-    // Solo llama al backend si no estamos en modo mock
-    if (!USE_MOCK) {
-      axiosInstance.post("/api/auth/logout").catch(() => {});
-    }
   }, []);
+
+  const logout = useCallback(async ({ localOnly = false } = {}) => {
+    const savedRefresh = localStorage.getItem(KEY_REFRESH);
+    if (!USE_MOCK && !localOnly && savedRefresh) {
+      try {
+        await axiosInstance.post("/api/auth/logout", { refresh_token: savedRefresh });
+      } catch {
+        return false;
+      }
+    }
+    clearLocalSession();
+    return true;
+  }, [clearLocalSession]);
 
   // ── RENOVAR ACCESS TOKEN ───────────────────────────────────────────────────
 
@@ -65,23 +91,42 @@ export function AuthProvider({ children }) {
       return token;
     }
 
-    const savedRefresh = localStorage.getItem(KEY_REFRESH);
-    if (!savedRefresh) {
-      logout();
+    if (!localStorage.getItem(KEY_REFRESH)) {
+      await logout({ localOnly: true });
       return null;
     }
 
     try {
-      const res = await axiosInstance.post("/api/auth/refresh", {
-        refresh_token: savedRefresh,
-      });
-      const { access_token, refresh_token: newRefresh } = res.data;
-      setToken(access_token);
-      window.__elisa_token__ = access_token;
-      if (newRefresh) localStorage.setItem(KEY_REFRESH, newRefresh);
-      return access_token;
-    } catch {
-      logout();
+      const restored = await withCoordinatedRefresh(
+        () => localStorage.getItem(KEY_REFRESH),
+        async (savedRefresh) => {
+          if (!savedRefresh) return null;
+          const res = await axiosInstance.post("/api/auth/refresh", {
+            refresh_token: savedRefresh,
+          }, { skipAuthRefresh: true });
+          const { access_token, refresh_token: newRefresh } = res.data;
+          if (newRefresh) localStorage.setItem(KEY_REFRESH, newRefresh);
+          const profile = await axiosInstance.get("/api/users/me", {
+            headers: { Authorization: `Bearer ${access_token}` },
+            skipAuthRefresh: true,
+          });
+          return { accessToken: access_token, user: safeUserSummary(profile.data) };
+        },
+      );
+      if (!restored) {
+        await logout({ localOnly: true });
+        return null;
+      }
+      setToken(restored.accessToken);
+      setUser(restored.user);
+      setSessionRestoreError(false);
+      window.__elisa_token__ = restored.accessToken;
+      localStorage.setItem(KEY_USER, JSON.stringify(restored.user));
+      return restored.accessToken;
+    } catch (error) {
+      if (isDefinitiveSessionFailure(error)) {
+        await logout({ localOnly: true });
+      }
       return null;
     }
   }, [token, logout]);
@@ -97,7 +142,6 @@ export function AuthProvider({ children }) {
       const elapsed2 = now - timer2Start;
       if (elapsed2 >= TIMER2_DURATION) {
         window.dispatchEvent(new CustomEvent("elisa:session-expired"));
-        logout();
         return;
       }
       const remaining = TIMER2_DURATION - elapsed2;
@@ -122,7 +166,7 @@ export function AuthProvider({ children }) {
         );
       }
     }
-  }, [logout]);
+  }, []);
 
   // ── REGISTRAR ACTIVIDAD ───────────────────────────────────────────────────
 
@@ -158,6 +202,7 @@ export function AuthProvider({ children }) {
 
       setToken(accessToken);
       setUser(userData);
+      setSessionRestoreError(false);
       window.__elisa_token__ = accessToken;
 
       // Solo guarda refresh token si no es mock (en mock es un string fake)
@@ -181,9 +226,13 @@ export function AuthProvider({ children }) {
             role: userData.role,
             role_name: userData.role_name,
             is_active: userData.is_active,
+            role_id: userData.role_id,
+            permissions: userData.permissions,
           }),
         );
-      } catch {}
+      } catch {
+        // Local storage may be unavailable in restricted browser contexts.
+      }
 
       startCycles();
     },
@@ -194,6 +243,8 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const init = async () => {
+      setIsLoading(true);
+      setSessionRestoreError(false);
       const savedUser = localStorage.getItem(KEY_USER);
       const lastClick = parseInt(localStorage.getItem(KEY_LAST_CLICK) || "0");
       const timer2Start = parseInt(
@@ -210,7 +261,7 @@ export function AuthProvider({ children }) {
       if (timer2Start > 0) {
         const elapsed2 = now - timer2Start;
         if (elapsed2 >= TIMER2_DURATION) {
-          logout();
+          logout({ localOnly: true });
           setIsLoading(false);
           return;
         }
@@ -220,7 +271,7 @@ export function AuthProvider({ children }) {
           const timer2StartTime = lastClick + TIMER1_DURATION;
           const elapsed2 = now - timer2StartTime;
           if (elapsed2 >= TIMER2_DURATION) {
-            logout();
+            logout({ localOnly: true });
             setIsLoading(false);
             return;
           }
@@ -238,7 +289,7 @@ export function AuthProvider({ children }) {
           window.__elisa_token__ = mockToken;
           startCycles();
         } catch {
-          logout();
+          logout({ localOnly: true });
         }
         setIsLoading(false);
         return;
@@ -247,31 +298,95 @@ export function AuthProvider({ children }) {
       // ── REAL: renueva el access_token con el refresh_token ───────────────
       const savedRefresh = localStorage.getItem(KEY_REFRESH);
       if (!savedRefresh) {
-        logout();
+        logout({ localOnly: true });
         setIsLoading(false);
         return;
       }
 
       try {
-        const parsedUser = JSON.parse(savedUser);
-        const res = await axiosInstance.post("/api/auth/refresh", {
-          refresh_token: savedRefresh,
-        });
-        const { access_token, refresh_token: newRefresh } = res.data;
-        setToken(access_token);
-        setUser(parsedUser);
-        window.__elisa_token__ = access_token;
-        if (newRefresh) localStorage.setItem(KEY_REFRESH, newRefresh);
+        const restored = await withCoordinatedRefresh(
+          () => localStorage.getItem(KEY_REFRESH),
+          async (currentRefresh) => {
+            if (!currentRefresh) {
+              const missingRefresh = new Error("Missing refresh token");
+              missingRefresh.response = { status: 401 };
+              throw missingRefresh;
+            }
+            const res = await axiosInstance.post("/api/auth/refresh", {
+              refresh_token: currentRefresh,
+            }, { skipAuthRefresh: true });
+            const { access_token, refresh_token: newRefresh } = res.data;
+            if (newRefresh) localStorage.setItem(KEY_REFRESH, newRefresh);
+            const profile = await axiosInstance.get("/api/users/me", {
+              headers: { Authorization: `Bearer ${access_token}` },
+              skipAuthRefresh: true,
+            });
+            const parsedUser = JSON.parse(savedUser);
+            return {
+              accessToken: access_token,
+              user: { ...parsedUser, ...safeUserSummary(profile.data) },
+            };
+          },
+        );
+        if (!restored) {
+          logout({ localOnly: true });
+          setIsLoading(false);
+          return;
+        }
+        setToken(restored.accessToken);
+        setUser(restored.user);
+        window.__elisa_token__ = restored.accessToken;
+        localStorage.setItem(KEY_USER, JSON.stringify(restored.user));
         startCycles();
-      } catch {
-        logout();
+      } catch (error) {
+        if (isDefinitiveSessionFailure(error)) {
+          logout({ localOnly: true });
+        } else {
+          setSessionRestoreError(true);
+        }
       }
 
       setIsLoading(false);
     };
 
     init();
-  }, []); // eslint-disable-line
+  }, [restoreAttempt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Si una solicitud normal recibe 401, intenta una única rotación y repite
+  // esa solicitud. Los 403 y los endpoints de autenticación no se reintentan.
+  useEffect(() => {
+    const interceptorId = axiosInstance.interceptors.response.use(
+      (response) => response,
+      async (error) => {
+        const request = error.config;
+        const isAuthEndpoint = request?.url?.startsWith("/api/auth/");
+        if (
+          error.response?.status !== 401
+          || !request
+          || request.skipAuthRefresh
+          || request.__elisaAuthRetried
+          || isAuthEndpoint
+        ) {
+          return Promise.reject(error);
+        }
+
+        request.__elisaAuthRetried = true;
+        const newAccessToken = await refreshAccessToken();
+        if (newAccessToken) {
+          request.headers = request.headers || {};
+          request.headers.Authorization = `Bearer ${newAccessToken}`;
+          return axiosInstance(request);
+        }
+        if (!localStorage.getItem(KEY_REFRESH)) {
+          window.dispatchEvent(new CustomEvent("elisa:session-expired", {
+            detail: { reason: "invalid" },
+          }));
+        }
+        return Promise.reject(error);
+      },
+    );
+    return () => axiosInstance.interceptors.response.eject(interceptorId);
+  }, [refreshAccessToken]);
 
   // ── ESCUCHAR CLICKS ───────────────────────────────────────────────────────
 
@@ -295,7 +410,7 @@ export function AuthProvider({ children }) {
         localStorage.removeItem(KEY_TIMER2_START);
       }
       if (e.key === KEY_USER && !e.newValue && isAuthenticated) {
-        logout();
+        logout({ localOnly: true });
       }
     };
     window.addEventListener("storage", handleStorageChange);
@@ -318,8 +433,10 @@ export function AuthProvider({ children }) {
         user,
         isAuthenticated,
         isLoading,
+        sessionRestoreError,
         login,
         logout,
+        retrySessionRestore,
         refreshAccessToken,
       }}
     >

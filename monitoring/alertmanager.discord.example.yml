@@ -1,0 +1,15 @@
+route:
+  receiver: local-only
+  group_by: [alertname, environment]
+  group_wait: 15s
+  group_interval: 1m
+  repeat_interval: 4h
+  routes:
+    - receiver: discord-operations
+      matchers: ['severity="critical"']
+receivers:
+  - name: local-only
+  - name: discord-operations
+    discord_configs:
+      - webhook_url_file: /run/secrets/elisa-discord-webhook
+        send_resolved: true

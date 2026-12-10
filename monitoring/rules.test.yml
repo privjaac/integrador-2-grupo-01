@@ -1,0 +1,57 @@
+rule_files:
+  - rules.yml
+evaluation_interval: 15s
+
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'probe_success{job="elisa_readiness", environment="lab", instance="test"}'
+        values: '0+0x12'
+      - series: 'up{job="elisa_readiness", environment="lab", instance="test"}'
+        values: '1+0x12'
+      - series: 'up{job="elisa_api_metrics", environment="lab", instance="test"}'
+        values: '1+0x12'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: ElisaApiNoDisponible
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ElisaApiNoDisponible
+        exp_alerts:
+          - exp_labels: {environment: lab, job: elisa_readiness, instance: test, severity: critical, priority: P1}
+            exp_annotations:
+              summary: "No se pudo confirmar disponibilidad de ELISA desde la sonda."
+              description: "Comprobar API, base de datos y conectividad de la sonda antes de declarar un incidente."
+      - eval_time: 2m
+        alertname: ElisaMetricasNoDisponibles
+        exp_alerts: []
+
+  - interval: 15s
+    input_series:
+      - series: 'elisa_http_requests_total{job="elisa_api_metrics", environment="lab", status="200", route="/example"}'
+        values: '0+18x24'
+      - series: 'elisa_http_requests_total{job="elisa_api_metrics", environment="lab", status="500", route="/example"}'
+        values: '0+2x24'
+      - series: 'elisa_http_requests_total{job="elisa_api_metrics", environment="other", status="200", route="/example"}'
+        values: '0+198x24'
+      - series: 'elisa_http_requests_total{job="elisa_api_metrics", environment="other", status="500", route="/example"}'
+        values: '0+2x24'
+      - series: 'elisa_http_requests_total{job="elisa_api_metrics", environment="other", status="503", route="/readyz"}'
+        values: '0+500x24'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ElisaTasaErroresApiAlta
+        exp_alerts:
+          - exp_labels: {environment: lab, severity: critical, priority: P1}
+            exp_annotations:
+              summary: "Más del 5 % de las solicitudes de ELISA devolvieron 5xx."
+              description: "Umbral de operación propuesto, con al menos 20 solicitudes en la ventana."
+
+  - interval: 15s
+    input_series:
+      - series: 'elisa_http_requests_total{job="elisa_api_metrics", environment="lab", status="500", route="/example"}'
+        values: '0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ElisaTasaErroresApiAlta
+        exp_alerts: []

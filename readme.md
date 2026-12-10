@@ -1,122 +1,43 @@
-# ELISA — Estructura Lógica de Información y Servicios Administrativos
+# ELISA
 
-## De qué se trata
+**Estructura Lógica de Información y Servicios Administrativos** es el ERP web interno de Elomux para gestionar clientes, catálogo, colaboradores y permisos, proyectos, tareas, pagos, cambios de CUPE e incidentes.
 
-Elomux es una empresa que desarrolla sitios web para otros negocios. Hoy la información de sus clientes, colaboradores y cobros está repartida entre hojas de cálculo, chats y lo que cada persona recuerda del caso que lleva. Eso genera errores, plata que se pierde de vista, demoras para saber en qué situación está cada cliente y ningún registro claro de quién cambió qué y por qué.
+## Entrega APF4
 
-ELISA junta todo eso en un solo sistema: quién es cada cliente, qué servicio le vendimos, cuánto y cuándo debe pagar, qué colaborador lo atiende, con qué permisos trabaja cada persona del equipo, y un registro de cualquier cambio sensible para poder revisarlo después. El objetivo es que la empresa deje de operar "a memoria" y tenga un solo lugar confiable donde mirar.
+La candidata aprobada en laboratorio incluye el flujo de incidentes (S27–S28), la corrección del escalamiento de cancelaciones y las señales de salud y métricas. El flujo de tickets se verificó con cuentas L1–L5 y una base PostgreSQL de prueba. El [corte de referencia de QA](https://github.com/privjaac/integrador-2-grupo-01/commit/c731b022a1a3343e2ff19970abc4452c5adc395e) pasó [la validación de CI](https://github.com/privjaac/integrador-2-grupo-01/actions/runs/47440317286).
 
-## Cómo está organizado
+| Evidencia | Estado |
+| --- | --- |
+| Incidentes: registro, asignación, diagnóstico, resolución y cierre | Aprobado en QA local |
+| Salud de API y base, métricas y alerta P1 | Verificado en laboratorio; validar en Render |
+| Restauración cifrada y conmutación entre dos instancias | Ensayo local; faltan respaldo externo automatizado, prueba en el entorno objetivo y medición integral |
+| Prospectos, aprobación formal de cambios CUPE y entrega de avisos externos | No forman parte de lo validado en este corte; pendiente de acuerdo de alcance |
 
-El sistema tiene dos partes que se hablan entre sí:
+[GitHub Projects](https://github.com/users/privjaac/projects/5) conserva la trazabilidad del trabajo; [Actions](https://github.com/privjaac/integrador-2-grupo-01/actions) muestra los resultados por commit. Un resultado de CI no acredita despliegue ni continuidad en producción.
 
-- **Una pantalla web** donde el equipo de Elomux trabaja el día a día: registra clientes, da de alta colaboradores, administra el catálogo de servicios y revisa el dashboard del negocio.
-- **Un motor detrás** que guarda toda la información, aplica las reglas del negocio (por ejemplo, calcular cuándo vence un pago, o que un colaborador no pueda ver ni tocar lo que no le corresponde según su rol) y deja constancia de los cambios importantes.
+## Arquitectura
 
-Las dos partes viven en este mismo repositorio, en carpetas separadas (`frontend/` y `backend/`), y se despliegan de forma independiente.
+- `frontend/`: React, Vite y React Router. La interfaz consume la API mediante Axios.
+- `backend/`: FastAPI, Django ORM y PostgreSQL. Django administra modelos y migraciones; FastAPI atiende la interfaz.
+- `backend/java-notifications/`: procesador Java de vencimientos; se ejecuta aparte de la API.
+- `monitoring/` y `continuity/`: configuraciones de laboratorio, scripts y criterios de verificación. No se activan por publicar el código.
 
-## Por dentro (sección técnica)
+## Ejecutar localmente
 
-**Frontend** (`frontend/`) — React 19 + Vite, React Router para la navegación, Axios para hablar con la API, Tailwind CSS para los estilos.
+Se requiere Python, Node.js 22 y PostgreSQL. Para el backend, en `backend/`: crear un entorno virtual, instalar `requirements.txt`, copiar `.env.example` a `.env` y configurar una base de prueba y secretos propios. Después, ejecutar `python manage.py migrate` y `python -m uvicorn api.main:app --reload --port 8001`. En una base nueva, `python manage.py bootstrap_elisa --help` describe el alta de administración; no se debe repetir sobre una copia que ya tenga usuarios.
 
-**Backend** (`backend/`) — Python. Usa Django y FastAPI juntos, pero no como dos backends separados: Django solo define los modelos de datos, corre las migraciones y da acceso al panel `/admin`; toda la API que consume el frontend (login, clientes, colaboradores, roles, catálogo, CUPE) la sirve FastAPI, que al arrancar inicializa Django por debajo para poder usar esos mismos modelos. En una frase: Django guarda y ordena los datos, FastAPI es la puerta por la que entra y sale la información.
+Para el frontend, en `frontend/`: definir `VITE_API_BASE_URL=http://localhost:8001` y `VITE_USE_MOCK=false` en un archivo de entorno no versionado; ejecutar `npm ci` y `npm run dev`. No guardar contraseñas, tokens ni respaldos en Git.
 
-**Base de datos** — PostgreSQL, con el ORM propio de Django (no se usa SQLAlchemy ni Alembic en ningún punto del backend; las migraciones se manejan con `manage.py`).
+## Validación y paso a Render
 
-### Replicación PostgreSQL
+GitHub Actions ejecuta las pruebas de backend en SQLite aislado y las pruebas y compilación de frontend. Los comandos son `python manage.py test clients --settings=core.test_settings`, `node --test` y `npm run build`. Para ejecutar las pruebas del backend en local, instalar también las dependencias de `backend/requirements-dev.txt`.
 
-El directorio `infra/replication/` prepara dos instancias locales: un nodo primario para escrituras y una réplica física en modo hot standby para lecturas. Las credenciales se reciben por variables de entorno y no se guardan en el repositorio.
+Para el entorno de validación de Render, seleccionar un commit aprobado de la rama oficial y usar una base PostgreSQL nueva. Restaurar solo el respaldo sanitizado autorizado, aplicar migraciones, configurar los orígenes y comprobar `/readyz` y los flujos principales. Configurar las alertas y respaldos por separado. No reutilizar secretos de QA ni habilitar una réplica hasta haber validado esa topología.
 
-```bash
-export DB_PASSWORD='una-clave-local'
-export REPLICATION_PASSWORD='otra-clave-local'
-./infra/replication/setup_local.sh
-./infra/replication/verify_replication.sh
-```
+- [Incidentes S27–S28](docs/INCIDENT_TICKETS_S27_S28.md)
+- [Monitoreo S29–S30](docs/MONITOREO_S29_S30.md)
+- [Continuidad S31–S32](docs/ELISA_CONTINUIDAD_APF4.md)
 
-Para conectar el Back-End a ambos nodos:
+## Flujo de trabajo e historial
 
-```text
-DB_ENGINE=postgresql
-DB_HOST=127.0.0.1
-DB_PORT=55432
-DB_REPLICA_HOST=127.0.0.1
-DB_REPLICA_PORT=55433
-DB_NAME=elisa
-DB_USER=elisa_app
-DB_PASSWORD=<tu clave>
-```
-
-Con `DB_REPLICA_HOST` definido, el router de Django envía las escrituras y migraciones a `default` y las lecturas a `replica`. Sin esa variable, el sistema conserva la configuración de una sola base de datos. Para detener y eliminar el laboratorio local: `./infra/replication/stop_local.sh --clean`.
-
-Estructura de carpetas:
-
-```
-backend/
-  core/         configuracion de Django (settings, urls, asgi/wsgi)
-  clients/      modelos, migraciones y admin de Django
-  api/
-    main.py     app de FastAPI y registro de routers
-    routers/    endpoints por modulo (auth, clients, users, roles, catalogo, cupe)
-    schemas/    esquemas Pydantic de request y response
-frontend/
-  src/
-    pages/      vistas por modulo (auth, clients, users, roles, catalog, dashboard)
-    components/ componentes reutilizables (ui/, layout/)
-    context/    contexto de autenticacion
-    hooks/      hooks compartidos
-    mocks/      datos de ejemplo para desarrollar sin backend
-```
-
-## Levantar el proyecto en local
-
-Backend:
-```
-cd backend
-python -m venv venv
-venv\Scripts\activate       # Windows
-pip install -r requirements.txt
-python manage.py migrate
-uvicorn api.main:app --reload --port 8001
-```
-Necesita un archivo `.env` propio, no versionado, con `SECRET_KEY`, los datos de conexión a PostgreSQL y `CORS_ALLOWED_ORIGINS`.
-
-Frontend:
-```
-cd frontend
-npm install
-npm run dev
-```
-También necesita su propio `.env` con `VITE_API_URL` (y `VITE_USE_MOCK` para trabajar contra los datos de ejemplo de `src/mocks` sin levantar el backend).
-
-Ningún `.env` se sube al repositorio, ni siquiera como ejemplo. Revisar `.gitignore` antes de hacer commit.
-
-## Flujo de trabajo del equipo
-
-- `main` se mantiene estable. Los cambios entran por Pull Request, nunca directo.
-- Para una HU nueva del Project: rama `feature/HU<numero>` (ej. `feature/HU23`, usando el número del issue).
-- Para un ajuste sobre algo que ya existe: rama `hotfix/<palabra-corta>` (ej. `hotfix/login-token`).
-- Todo Pull Request necesita al menos una aprobación antes de mergearse a `main`.
-- El seguimiento de las historias de usuario está en el Project del repositorio, organizado por módulo y por sprint.
-
-## Tecnologías utilizadas
-
-**Frontend**
-- React 19.2.4
-- Vite 8.0.0
-- React Router 7.13.1
-- Axios 1.13.6
-- Tailwind CSS 4.2.1
-- ESLint
-
-**Backend**
-- Python
-- Django 6.0.2 - FastAPI 0.133.1
-- Uvicorn 0.41.0
-- Pydantic 2.12.5
-- python-jose (JWT)
-- Passlib / Bcrypt (hash de contraseñas)
-
-**Base de datos y persistencia**
-- PostgreSQL
-- ORM de Django (migraciones con `manage.py`)
+Conservar las ramas de avance como referencia. Los cambios a `main` se revisan mediante pull request y CI; el equipo mantiene el criterio de una aprobación, sin usar cambios directos para eludirlo. La [línea histórica anterior de main](https://github.com/privjaac/integrador-2-grupo-01/tree/07a23e6f968e5fee0c6f7cdd538a408a255962c6) conserva el DDL v1 y el primer laboratorio de replicación. No se aplican a la base actual: la fuente del esquema vigente son las migraciones de Django de este corte.

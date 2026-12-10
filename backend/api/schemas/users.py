@@ -16,9 +16,15 @@
 # Al editar no todos los campos son obligatorios.
 # ==============================================================================
 
-from pydantic import BaseModel, EmailStr
-from typing import Optional
+from typing import Annotated, Literal, Optional
+
+from pydantic import BaseModel, EmailStr, Field, model_validator
+from api.schemas.safe_input import SafeInputModel
 from datetime import datetime
+
+
+DocumentType = Literal['DNI', 'Pasaporte', 'CE']
+City = Literal['Lima', 'Arequipa', 'Cusco', 'Trujillo', 'Piura', 'Ica']
 
 
 # ------------------------------------------------------------------------------
@@ -27,18 +33,18 @@ from datetime import datetime
 # React manda todos estos campos al hacer POST /api/users/
 # Todos son obligatorios excepto los que tienen Optional o valor por defecto.
 # ------------------------------------------------------------------------------
-class CollaboratorCreate(BaseModel):
-    first_name: str
-    last_name: str
-    document_type: str        # 'DNI', 'Pasaporte' o 'CE'
-    document_number: str
-    email: EmailStr           # EmailStr valida que tenga formato de email válido
-    phone: Optional[str] = None   # Optional → puede no mandarse, queda como None
-    city: str
-    username: str
-    password: str             # Contraseña en texto plano — FastAPI la encripta antes de guardar
-    role_id: int              # ID del rol asignado (referencia a la tabla roles)
-    area: Optional[str] = None
+class CollaboratorCreate(SafeInputModel):
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
+    document_type: DocumentType
+    document_number: str = Field(min_length=1, max_length=20)
+    email: EmailStr = Field(max_length=254)
+    phone: Optional[str] = Field(default=None, max_length=20)
+    city: City
+    username: str = Field(min_length=3, max_length=50)
+    password: str = Field(min_length=8)  # Se almacena únicamente como hash bcrypt
+    role_id: int = Field(gt=0)
+    area: Optional[str] = Field(default=None, max_length=100)
 
 
 # ------------------------------------------------------------------------------
@@ -48,19 +54,30 @@ class CollaboratorCreate(BaseModel):
 # Todos son Optional porque puede que solo quieras cambiar el teléfono,
 # por ejemplo, sin tocar los demás campos.
 # ------------------------------------------------------------------------------
-class CollaboratorUpdate(BaseModel):
-    first_name: Optional[str] = None
-    last_name: Optional[str] = None
-    document_type: Optional[str] = None
-    document_number: Optional[str] = None
-    email: Optional[EmailStr] = None
-    phone: Optional[str] = None
-    city: Optional[str] = None
-    username: Optional[str] = None
-    password: Optional[str] = None   # Si no se manda, no se cambia la contraseña
-    role_id: Optional[int] = None
-    area: Optional[str] = None
+class CollaboratorUpdate(SafeInputModel):
+    non_nullable_update_fields = frozenset({
+        'first_name', 'last_name', 'document_type', 'document_number',
+        'email', 'city', 'username', 'password', 'is_active',
+    })
+
+    first_name: Optional[Annotated[str, Field(min_length=1, max_length=100)]] = None
+    last_name: Optional[Annotated[str, Field(min_length=1, max_length=100)]] = None
+    document_type: Optional[DocumentType] = None
+    document_number: Optional[Annotated[str, Field(min_length=1, max_length=20)]] = None
+    email: Optional[Annotated[EmailStr, Field(max_length=254)]] = None
+    phone: Optional[Annotated[str, Field(max_length=20)]] = None
+    city: Optional[City] = None
+    username: Optional[Annotated[str, Field(min_length=3, max_length=50)]] = None
+    password: Optional[str] = Field(default=None, min_length=8)
+    role_id: Optional[Annotated[int, Field(gt=0)]] = None
+    area: Optional[Annotated[str, Field(max_length=100)]] = None
     is_active: Optional[bool] = None
+
+    @model_validator(mode='after')
+    def reject_null_password(self):
+        if 'password' in self.model_fields_set and self.password is None:
+            raise ValueError('La contraseña nueva no puede ser null')
+        return self
 
 
 # ------------------------------------------------------------------------------
@@ -85,7 +102,11 @@ class CollaboratorResponse(BaseModel):
     role_id: Optional[int]
     role_name: Optional[str]    # Nombre del rol, ej: 'Developer'
     role_level: Optional[str]   # Nivel del rol, ej: 'L5'
+    role: Optional[str] = None
+    role_active: bool = True
+    permissions: list[str] = Field(default_factory=list)
     area: Optional[str]
+    work_area: Optional[str] = None
     is_active: bool
     created_at: datetime
     updated_at: datetime

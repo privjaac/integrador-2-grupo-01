@@ -5,39 +5,38 @@
 # de roles (/api/roles/).
 #
 # Los roles son una tabla simple con pocos campos.
-# Solo el Superadmin (L1) puede crear o editar roles.
+# Solo el Superadmin (L1) puede editar roles.
 #
-# Hay 3 schemas:
-#   - RoleCreate   → datos para crear un rol nuevo
-#   - RoleUpdate   → datos para editar un rol existente
-#   - RoleResponse → datos que devuelve la API al consultar
+# Hay schemas para editar y consultar los cinco niveles fijos.
 # ==============================================================================
 
-from pydantic import BaseModel
-from typing import Optional
+from typing import Annotated, Literal, Optional
+
+from pydantic import BaseModel, Field
+from api.schemas.safe_input import SafeInputModel
 from datetime import datetime
-
-
-# ------------------------------------------------------------------------------
-# ROLECREATE — Datos para crear un rol nuevo
-#
-# React manda estos campos al hacer POST /api/roles/
-# Ambos son obligatorios — un rol sin nombre o sin nivel no tiene sentido.
-# ------------------------------------------------------------------------------
-class RoleCreate(BaseModel):
-    name: str    # Nombre del rol, ej: 'Developer'
-    level: str   # Nivel del rol, ej: 'L5' — debe ser L1, L2, L3, L4 o L5
 
 
 # ------------------------------------------------------------------------------
 # ROLEUPDATE — Datos para editar un rol existente
 #
-# Ambos Optional porque puede que solo quieras cambiar el nombre
-# sin tocar el nivel, o viceversa.
+# El nivel jerárquico no puede modificarse.
 # ------------------------------------------------------------------------------
-class RoleUpdate(BaseModel):
-    name: Optional[str] = None
-    level: Optional[str] = None
+class RoleUpdate(SafeInputModel):
+    non_nullable_update_fields = frozenset({'name', 'description', 'permissions', 'is_active'})
+
+    name: Optional[Annotated[str, Field(min_length=1, max_length=50)]] = None
+    description: Optional[Annotated[str, Field(max_length=1000)]] = None
+    permissions: Optional[list[str]] = None
+    is_active: Optional[bool] = None
+
+
+class RoleCreate(SafeInputModel):
+    name: str = Field(min_length=2, max_length=50)
+    level: Literal['L1', 'L2', 'L3', 'L4', 'L5']
+    description: str = Field(default='', max_length=1000)
+    permissions: list[str] = Field(default_factory=list)
+    is_active: bool = True
 
 
 # ------------------------------------------------------------------------------
@@ -50,6 +49,13 @@ class RoleResponse(BaseModel):
     id: int
     name: str
     level: str
+    hierarchy: int
+    can_create_users: bool
+    min_role_create: Optional[int]
+    description: str
+    is_active: bool
+    permissions: list[str]
+    permissions_editable: bool = True
     collaborators_count: int = 0   # Cuántos colaboradores tienen este rol
     created_at: datetime
 
